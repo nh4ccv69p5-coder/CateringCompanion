@@ -5,3 +5,73 @@
 - Browsertest: `npm install --no-save playwright`, dann `npx playwright install chromium`.
   Die App mit `python3 -m http.server 8000` starten und in einem zweiten Terminal
   `node tests/event-filters.browser.cjs` und `node tests/five-events.browser.cjs` ausführen.
+- Prep-Plan testen: `node tests/prep-plan.browser.cjs` (gleicher lokaler Server).
+
+## Prep-Plan (V11.3)
+
+Im Rezept unter **Prep-Schritte** Einträge für **Vortag**, **Eventtag** oder
+**Kurz vor Service** hinterlegen. Über **Events → Prep-Plan** die Checkliste
+für genau dieses Event öffnen. In der Produktionsansicht greifen auch die
+Zeitraum- und Postenfilter. Häkchen werden getrennt pro Event gespeichert.
+Wird ein Schritt geändert oder das Event verschoben, wird der betroffene
+Schritt wieder offen. Die bisherige Produktions- und Einkaufsrechnung bleibt gleich.
+
+Unter **Heute** stehen fällige Prep-Schritte für aktive Events:
+**Überfällig**, **Heute** und **Kurz vor Service**. Der Schalter **Nur offene
+Schritte** gilt sowohl dort als auch im Prep-Plan. Beim Anlegen oder Bearbeiten
+eines Events lässt sich eine optionale Servicezeit setzen. Bereits vergangene
+Events bleiben im Archiv; ihre Schritte erscheinen nicht auf dem Heute-Board.
+Test dafür: `node tests/today-prep.browser.cjs`.
+
+## Event-Kontrolle (V11.4)
+
+- **Event-Check** in Einkauf und Produktion: Offene Importgerichte,
+  fehlende Rezeptkomponenten und nicht berechenbare Einheiten werden
+  angezeigt. Unklare Importvorschläge müssen manuell zugeordnet werden.
+  Offene Positionen lassen sich unter **Event bearbeiten** zuordnen oder
+  bewusst weglassen.
+- Beim Bearbeiten zeigt **Änderungen ansehen** nur abweichende Mengen im
+  Einzel-Event, inklusive voller Chargen und Einkaufsmengen nach Gebinde.
+  Die letzte Mengenänderung bleibt auf der Eventkarte sichtbar.
+- **Prep-Zettel** auf der Eventkarte öffnet die Druckvorschau mit Postenwahl.
+  Der Browser kann den Zettel drucken oder, je nach Gerät, als PDF sichern.
+
+Neue Tests: `node --test tests/*.test.js` und auf dem lokalen Server
+`node tests/event-optimizations.browser.cjs`.
+
+## Rezept-Schnellimport (V11.5)
+
+Unter **Mehr → Rezepte → Zutaten aus Text übernehmen** eine Liste einfügen,
+die Vorschau prüfen und erkannte Zeilen anhängen. Vorhandene Zutaten bleiben
+stehen. Uneindeutige Zeilen werden separat angezeigt; gespeichert wird erst
+über **Rezept speichern**. Der Import liest Text, keine Fotos oder PDFs.
+
+## Vorrat (V11.6)
+
+Unter **Einkauf → Vorrat** Mengen eintragen. **Vorrat abziehen** zieht nur
+passende Zutaten und Einheiten ab, bevor auf volle Einkaufspackungen gerundet
+wird. In einer Sammelliste wird derselbe Vorrat nur einmal berücksichtigt.
+Der Bestand bleibt unverändert: Einzel-Event-Listen sind unabhängige
+Berechnungen, keine Reservierungen. Die Vergleichsvorschau am Event zeigt
+weiterhin den Bedarf ohne Vorrat.
+
+## Einkaufslisten-Export (V11.7)
+
+**Einkauf als CSV exportieren** speichert die aktuell ausgewählte Einzel- oder
+Sammelliste. Sortierung, berücksichtigter Vorrat, Bestellmengen, Status und
+Warnhinweise werden übernommen. Die CSV nutzt Semikolon, Dezimalkomma und
+UTF-8, damit sie sich in gängigen deutschsprachigen Tabellenprogrammen öffnen
+lässt.
+Mobiler Ablauf für V11.5–11.7: `node tests/kitchen-updates.browser.cjs`.
+
+## Event-Briefing und Suche (V11.8)
+
+**Events suchen** filtert die gewählte Ansicht nach Name, Ort oder Datum.
+Beim Bearbeiten eines Events lassen sich Ort, Sonderkost und Hinweise fürs
+Team direkt erfassen. **Briefing** erzeugt aus dem gespeicherten Stand einen
+Text mit Eventdaten, Menü, Prep-Fortschritt und offenen Event-Checks.
+Kontaktdaten und interne Importnotizen werden nicht übernommen; Sonderkost
+ist standardmäßig aus und kann in der Vorschau bewusst ergänzt werden.
+Es wird nichts verschickt. Ist Kopieren nicht erlaubt, lässt sich der
+markierte Text von Hand kopieren.
+Mobiler Ablauf: `node tests/event-brief.browser.cjs`.

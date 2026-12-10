@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id),$$=s=>[...document.querySelectorAll(s)],uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2),fmt=n=>Number(n).toLocaleString("de-DE",{maximumFractionDigits:2}),esc=s=>String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const {cleanIngredientName,normalizeUnit:normUnit,normalizeAmount:norm,canonicalIngredient:canon,aggregateIngredients,calculatePurchase}=CCShopping;
-let S={r:[],d:[],e:[],x:[],shop:[]},editR=null,editD=null,editE=null;
+const {cleanIngredientName,normalizeUnit:normUnit,normalizeAmount:norm,canonicalIngredient:canon,aggregateIngredients,calculatePurchase,normalizeStock,deductStock}=CCShopping;
+let S={r:[],d:[],e:[],x:[],shop:[],prepDone:[],stock:[],useStock:false},editR=null,editD=null,editE=null;
 async function db(){return new Promise((a,b)=>{let q=indexedDB.open("CC",1);q.onupgradeneeded=()=>{if(!q.result.objectStoreNames.contains("s"))q.result.createObjectStore("s")};q.onsuccess=()=>a(q.result);q.onerror=()=>b(q.error)})}
 function normalizeShopKey(key){
   const parts=String(key||"").split("|");
@@ -15,9 +15,13 @@ function normalizeState(next=S){
   S={...source,
     r:Array.isArray(source.r)?source.r:[],d:Array.isArray(source.d)?source.d:[],
     e:Array.isArray(source.e)?source.e:[],x:Array.isArray(source.x)?source.x:[],
-    shop:Array.isArray(source.shop)?source.shop:[]
+    shop:Array.isArray(source.shop)?source.shop:[],
+    stock:normalizeStock(source.stock),useStock:source.useStock===true,
+    prepDone:Array.isArray(source.prepDone)?[...new Set(source.prepDone.filter(k=>typeof k==="string"))]:[]
   };
+  S.e.forEach(e=>{e.ds=Array.isArray(e.ds)?[...new Set(e.ds)]:[];});
   S.r.forEach(r=>{
+    r.prep=normalizePrepSteps(r.prep);
     r.buf=Number(r.buf||0);r.waste=Number(r.waste||0);r.active=Number(r.active??r.pm??0);
     r.passive=Number(r.passive||0);r.roundBatch=!!r.roundBatch;r.u=normUnit(r.u);
     r.a=Array.isArray(r.a)?r.a:[];
@@ -69,6 +73,41 @@ function seedPlaceholderRecipes(){
 async function save(){let d=await db();return new Promise(a=>{let t=d.transaction("s","readwrite");t.objectStore("s").put(S,"m");t.oncomplete=a})}
 const localISO=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`,todayISO=()=>localISO(new Date());
 function addDays(s,n){let d=new Date(s+"T12:00:00");d.setDate(d.getDate()+n);return localISO(d)}function dayLabel(s){let t=todayISO();if(s===t)return"Heute";if(s===addDays(t,1))return"Morgen";return new Date(s+"T12:00:00").toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit"})}
+let pendingRecipeImport=[];
+function resetQuickRecipeImport(){
+  pendingRecipeImport=[];
+  $("recipeImportText").value="";
+  $("applyRecipeImport").disabled=true;
+  $("recipeImportOut").replaceChildren();
+  $("recipeQuickImport").open=false;
+}
+$("recipeImportText").oninput=()=>{
+  pendingRecipeImport=[];
+  $("applyRecipeImport").disabled=true;
+  $("recipeImportOut").replaceChildren();
+};
+$("reviewRecipeImport").onclick=()=>{
+  const {items,skipped}=CCRecipeImport.parse($("recipeImportText").value);
+  pendingRecipeImport=items;
+  $("applyRecipeImport").disabled=!items.length;
+  $("recipeImportOut").innerHTML=
+    (items.length?`<p class="ok">${items.length} erkannt. Vor dem Anhängen prüfen:</p><ul>${items.map(row=>`<li>${esc(row.name)} · ${esc(row.amount.toLocaleString("de-DE",{maximumFractionDigits:8}))} ${esc(row.unit)}</li>`).join("")}</ul>`:'<p class="help">Keine eindeutigen Zutaten erkannt.</p>')+
+    (skipped.length?`<p class="warn">Nicht übernommen, bitte bei Bedarf von Hand ergänzen:</p><ul>${skipped.map(line=>`<li>${esc(line)}</li>`).join("")}</ul>`:"");
+};
+$("applyRecipeImport").onclick=()=>{
+  if(!pendingRecipeImport.length)return;
+  const output=$("ring"),rows=pendingRecipeImport.map(row=>`${row.name} | ${row.amount} | ${row.unit}`);
+  output.value=[output.value.trimEnd(),...rows].filter(Boolean).join("\n");
+  $("recipeImportText").value="";
+  pendingRecipeImport=[];
+  $("applyRecipeImport").disabled=true;
+  const feedback=document.createElement("p");
+  feedback.className="ok";
+  feedback.textContent=`${rows.length} Zutaten angehängt. Rezept danach speichern.`;
+  $("recipeImportOut").prepend(feedback);
+  output.focus({preventScroll:true});
+};
+
 function parseIng(t){
   return t.split(/\r?\n/).map(l=>{
     let p=l.split("|").map(x=>x.trim());
@@ -78,10 +117,32 @@ function parseIng(t){
     return {n:p[0],a,u:normUnit(p[2]),c:p[3]||"",pack:isFinite(pack)?pack:0,packUnit:normUnit(p[5]||p[2])};
   }).filter(Boolean)
 }
-function factor(r,target,u){if(u===r.u)return target/r.y;if(u==="pax"&&r.p)return target/r.p;if(u==="pax"&&r.u==="pax")return target/r.y;return null}
+function factor(r,target,u){
+  if(!Number.isFinite(target)||target<=0||!Number.isFinite(Number(r.y))||Number(r.y)<=0||!r.u)return null;
+  if(u===r.u)return target/r.y;
+  if(u==="pax"&&Number.isFinite(Number(r.p))&&Number(r.p)>0)return target/r.p;
+  return null;
+}
 const validPax=p=>Number.isSafeInteger(p)&&p>0;
 const paxError="Bitte eine ganze Gästezahl größer als 0 eingeben.";
-function eventTasks(e){if(!validPax(Number(e.p)))return [];let m={};e.ds.forEach(di=>{let d=S.d.find(x=>x.id===di);if(!d)return;d.c.forEach(c=>{let r=S.r.find(x=>x.id===c.id);if(!r)return;let k=r.id+"|"+c.u;if(!m[k])m[k]={r,target:0,u:c.u};m[k].target+=c.q*e.p})});return Object.values(m).map(z=>{let f=factor(z.r,z.target,z.u),pf=f==null?null:plannedFactor({...z,f});return{...z,f,pf,due:addDays(e.date,-(z.r.pd||0)),mins:pf==null?0:Math.round(pf*(z.r.active??z.r.pm??0)),passive:pf==null?0:Math.round(pf*(z.r.passive||0))}})}
+function eventTasks(e){
+  if(!validPax(Number(e.p)))return [];
+  const grouped=new Map();
+  [...new Set(e.ds)].forEach(di=>{
+    const d=S.d.find(x=>x.id===di);
+    d?.c.forEach(c=>{
+      const r=S.r.find(x=>x.id===c.id);
+      if(!r||!Number.isFinite(Number(c.q))||c.q<=0)return;
+      const key=JSON.stringify([r.id,c.u]);
+      if(!grouped.has(key))grouped.set(key,{r,target:0,u:c.u});
+      grouped.get(key).target+=c.q*e.p;
+    });
+  });
+  return [...grouped.values()].map(z=>{
+    const f=factor(z.r,z.target,z.u), pf=f==null?null:plannedFactor({...z,f});
+    return {...z,f,pf,due:addDays(e.date,-(z.r.pd||0)),mins:pf==null?0:Math.round(pf*(z.r.active??z.r.pm??0)),passive:pf==null?0:Math.round(pf*(z.r.passive||0))};
+  });
+}
 function plannedFactor(t){let f=t.f;if(f==null)return null;let mult=1+(Number(t.r.buf||0)+Number(t.r.waste||0))/100;f*=mult;if(t.r.roundBatch)f=Math.ceil(f);return f}
 function taskKey(e,t){return e.id+"_"+t.r.id+"_"+t.u}
 function invalidateEventTasks(eventId){S.x=S.x.filter(k=>!k.startsWith(eventId+"_"))}
@@ -104,6 +165,7 @@ function groupedTasks(events,opts={}){
   const {stationFilter="",dueFrom="",dueTo=""}=opts;
   let grouped={};
   events.forEach(e=>eventTasks(e).forEach(t=>{
+    if(t.f==null)return;
     if(stationFilter&&station(t.r)!==stationFilter)return;
     if(dueFrom&&t.due<dueFrom)return;
     if(dueTo&&t.due>dueTo)return;
@@ -117,8 +179,9 @@ function groupedTasks(events,opts={}){
   return Object.values(grouped).map(x=>{
     let plan=combinedBatchPlan(x.rawFactor,x.r);
     let production=plan?plan.finalFactor*x.r.y:x.rawTarget;
-    if(x.u==="stk")production=Math.ceil(production);
-    return {...x,plan,production,
+    const productionUnit=x.r.u;
+    if(productionUnit==="stk")production=Math.ceil(production);
+    return {...x,plan,production,productionUnit,
       active:plan?Math.round(plan.finalFactor*(x.r.active||0)):0,
       passive:plan?Math.round(plan.finalFactor*(x.r.passive||0)):0,
       done:x.keys.length>0&&x.keys.every(k=>S.x.includes(k))
@@ -143,7 +206,7 @@ function renderEventFilter(prefix){
   range.disabled=!!event;
   return {events:event?[event]:future(range.value),scope:event?eventScope(event.id):range.value};
 }
-function openEventList(page,id){
+function openEventList(page,id,openPrep=false){
   const prefix=page==="production"?"prod":"shop";
   $(prefix+"Event").value=id;
   if(page==="production"){
@@ -151,12 +214,182 @@ function openEventList(page,id){
     renderProduction();
   }else renderShopping();
   nav(page);
+  if(openPrep){
+    $("prepPlan").open=true;
+    $("prepSummary").focus({preventScroll:true});
+    $("prepPlan").scrollIntoView({block:"start"});
+  }
 }
 
-function nav(p){$$("nav button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));$$(".page").forEach(x=>x.classList.toggle("on",x.id===p));window.scrollTo({top:0,behavior:"smooth"})}$$("nav button").forEach(b=>b.onclick=()=>nav(b.dataset.p));
+const prepPhases=[
+  {id:"day-before",label:"Vortag",offset:-1},
+  {id:"event-day",label:"Eventtag",offset:0},
+  {id:"before-service",label:"Kurz vor Service",offset:0}
+];
+
+function normalizePrepSteps(value){
+  const ids=new Set();
+  return (Array.isArray(value)?value:[]).flatMap(step=>{
+    const text=typeof step?.text==="string"?step.text.trim().slice(0,140):"";
+    if(!text||!prepPhases.some(phase=>phase.id===step.phase))return [];
+    let id=typeof step.id==="string"&&step.id&&!ids.has(step.id)?step.id:uid();
+    ids.add(id);
+    return [{id,text,phase:step.phase}];
+  });
+}
+
+function appendPrepRow(step={}){
+  const row=document.createElement("div");
+  row.className="prep-edit-row";
+  row.dataset.id=step.id||uid();
+  row.innerHTML=`<label>Schritt<input class="prep-text" maxlength="140" placeholder="z. B. Obst schneiden"></label>
+    <label>Wann?<select class="prep-phase">${prepPhases.map(p=>`<option value="${p.id}">${p.label}</option>`).join("")}</select></label>
+    <button class="small" type="button" aria-label="Prep-Schritt entfernen">Entfernen</button>`;
+  row.querySelector(".prep-text").value=step.text||"";
+  row.querySelector(".prep-phase").value=step.phase||"day-before";
+  row.querySelector("button").onclick=()=>{
+    row.remove();
+    $("addRecipePrep").focus();
+  };
+  $("recipePrepRows").append(row);
+  return row.querySelector(".prep-text");
+}
+function setPrepRows(steps=[]){
+  $("recipePrepRows").replaceChildren();
+  steps.forEach(appendPrepRow);
+}
+function readPrepRows(){
+  return normalizePrepSteps([...$("recipePrepRows").children].map(row=>({
+    id:row.dataset.id,text:row.querySelector(".prep-text").value,phase:row.querySelector(".prep-phase").value
+  })));
+}
+$("addRecipePrep").onclick=()=>appendPrepRow().focus();
+
+function prepForEvent(event,stationFilter=""){
+  const recipes=[...new Set(eventTasks(event).map(task=>task.r))];
+  return recipes.filter(r=>!stationFilter||station(r)===stationFilter).flatMap(r=>
+    (r.prep||[]).map(step=>({
+      r,step,key:JSON.stringify([event.id,event.date,Number(event.p),r.id,step.id,step.phase,step.text])
+    }))
+  );
+}
+function prunePrepDone(){
+  if(!S.prepDone.length)return;
+  const valid=new Set(S.e.flatMap(e=>prepForEvent(e).map(x=>x.key)));
+  S.prepDone=S.prepDone.filter(k=>valid.has(k));
+}
+const prepTodayGroups=[
+  {id:"overdue",label:"Überfällig"},
+  {id:"today",label:"Heute"},
+  {id:"service",label:"Kurz vor Service"}
+];
+let prepOnlyOpen=false;
+try{prepOnlyOpen=localStorage.getItem("cc-prep-only-open")==="1";}catch{}
+const prepOpenFilters=[$("todayPrepOpen"),$("planPrepOpen")];
+
+function renderPrepViews(){
+  renderTodayPrep();
+  const {events}=renderEventFilter("prod");
+  renderPrepPlan(events,$("prodStation").value);
+}
+prepOpenFilters.forEach(filter=>filter.onchange=()=>{
+  prepOnlyOpen=filter.checked;
+  try{localStorage.setItem("cc-prep-only-open",prepOnlyOpen?"1":"0");}catch{}
+  renderPrepViews();
+});
+
+function prepCheckbox(task,done,context){
+  const {r,step,key}=task;
+  return `<label class="task"><input class="prep-check" type="checkbox" data-key="${esc(key)}" ${done.has(key)?"checked":""}>
+    <span><b>${esc(step.text)}</b><span class="help prep-recipe">${esc(r.n)} · ${esc(station(r))}${context?" · "+esc(context):""}</span></span></label>`;
+}
+function attachPrepChecks(output,filter){
+  output.querySelectorAll(".prep-check").forEach(box=>box.onchange=async()=>{
+    const key=box.dataset.key;
+    const hadFocus=document.activeElement===box;
+    S.prepDone=box.checked?[...new Set([...S.prepDone,key])]:S.prepDone.filter(k=>k!==key);
+    renderPrepViews();
+    if(hadFocus){
+      const next=[...output.querySelectorAll(".prep-check")].find(input=>input.dataset.key===key)
+        ||output.querySelector(".prep-check")||filter;
+      next.focus({preventScroll:true});
+    }
+    await save();
+  });
+}
+
+function serviceClock(value){
+  const match=String(value??"").trim().match(/^([01]?\d|2[0-3]):([0-5]\d)(?:\s*Uhr)?$/i);
+  return match?match[1].padStart(2,"0")+":"+match[2]:"";
+}
+function renderTodayPrep(now=new Date()){
+  const today=localISO(now),clock=String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).padStart(2,"0");
+  const done=new Set(S.prepDone),output=$("todayPrepOut");
+  $("todayPrepOpen").checked=prepOnlyOpen;
+  // Past events belong in the archive, not on the active shift dashboard.
+  const tasks=S.e.filter(event=>event.date>=today).flatMap(event=>
+    prepForEvent(event).flatMap(task=>{
+      const phase=prepPhases.find(x=>x.id===task.step.phase);
+      const due=addDays(event.date,phase.offset);
+      if(due>today)return [];
+      const beforeService=phase.id==="before-service",time=serviceClock(event.meta?.service);
+      const late=due<today||(beforeService&&time&&time<clock);
+      return [{...task,event,due,time,beforeService,group:late?"overdue":beforeService?"service":"today"}];
+    })
+  ).sort((a,b)=>a.due.localeCompare(b.due)||(a.time||"99:99").localeCompare(b.time||"99:99")||a.event.n.localeCompare(b.event.n));
+  const open=tasks.filter(task=>!done.has(task.key));
+  $("todayPrepCount").textContent=tasks.length?`${open.length} offen`:"";
+  const visible=prepOnlyOpen?open:tasks;
+  if(!visible.length){
+    output.innerHTML='<p class="help">'+(tasks.length?"Alle fälligen Prep-Schritte sind erledigt.":"Heute keine fälligen Prep-Schritte.")+'</p>';
+    return;
+  }
+  output.innerHTML=prepTodayGroups.map(({id,label})=>{
+    const rows=visible.filter(task=>task.group===id);
+    return rows.length?`<div class="due prep-phase-group" data-prep-group="${id}"><h4>${label}</h4>
+      ${rows.map(task=>{
+        const service=task.event.meta?.service;
+        const context=task.event.n+(task.due<today?" · fällig "+dayLabel(task.due):"")
+          +(task.beforeService?(service?" · Service "+service:" · keine Servicezeit"):"");
+        return prepCheckbox(task,done,context);
+      }).join("")}</div>`:"";
+  }).join("");
+  attachPrepChecks(output,$("todayPrepOpen"));
+}
+
+function renderPrepPlan(events,stationFilter){
+  const output=$("prepOut"),done=new Set(S.prepDone);
+  $("planPrepOpen").checked=prepOnlyOpen;
+  const eventPlans=events.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.n.localeCompare(b.n))
+    .map(event=>({event,steps:prepForEvent(event,stationFilter)})).filter(plan=>plan.steps.length);
+  const keys=eventPlans.flatMap(plan=>plan.steps.map(x=>x.key));
+  const completed=keys.filter(k=>done.has(k)).length;
+  $("prepCount").textContent=keys.length?`${completed}/${keys.length} erledigt`:"";
+  if(!keys.length){output.innerHTML='<p class="help">Keine Prep-Schritte für diese Auswahl. Du kannst sie beim Rezept hinterlegen.</p>';return;}
+  if(prepOnlyOpen&&completed===keys.length){output.innerHTML='<p class="help">Alle Prep-Schritte für diese Auswahl sind erledigt.</p>';return;}
+  output.innerHTML=eventPlans.map(({event,steps})=>{
+    const visible=prepOnlyOpen?steps.filter(task=>!done.has(task.key)):steps;
+    if(!visible.length)return "";
+    return `<div class="prep-event"><h3>${esc(event.n)} <span class="badge">${esc(event.p)} Pax</span></h3>
+      ${prepPhases.map(phase=>{
+        const list=visible.filter(x=>x.step.phase===phase.id);
+        if(!list.length)return "";
+        const date=addDays(event.date,phase.offset);
+        const service=phase.id==="before-service"&&event.meta?.service?` · Service ${esc(event.meta.service)}`:"";
+        return `<div class="due prep-phase-group"><h4>${phase.label} <span class="help">${dayLabel(date)} · ${esc(date)}${service}</span></h4>
+          ${list.map(task=>prepCheckbox(task,done)).join("")}
+        </div>`;
+      }).join("")}
+    </div>`;
+  }).join("");
+  attachPrepChecks(output,$("planPrepOpen"));
+}
+
+function nav(p){if(p==="today")renderToday();$$("nav button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));$$(".page").forEach(x=>x.classList.toggle("on",x.id===p));window.scrollTo({top:0,behavior:"smooth"})}$$("nav button").forEach(b=>b.onclick=()=>nav(b.dataset.p));
 function sub(p){$$(".subnav button").forEach(b=>b.classList.toggle("on",b.dataset.s===p));$$(".sub").forEach(x=>x.classList.toggle("on",x.id==="sub-"+p))}$$(".subnav button").forEach(b=>b.onclick=()=>sub(b.dataset.s));
 
 function renderToday(){
+  renderTodayPrep();
   let t=todayISO(),items=groupedTasks(S.e,{dueFrom:t,dueTo:t}).filter(x=>!x.done);
   let mins=items.reduce((n,x)=>n+x.active,0),sts=[...new Set(items.map(x=>x.st))];
   $("todayTitle").textContent="Heute · "+new Date().toLocaleDateString("de-DE",{weekday:"long",day:"2-digit",month:"long"});
@@ -165,7 +398,7 @@ function renderToday(){
   let by={};items.forEach(x=>(by[x.st]??=[]).push(x));
   $("todayOut").innerHTML=Object.entries(by).map(([st,v])=>`<div><div class=stationHead><h3>${esc(st)}</h3><span class=badge>${v.length} offen</span></div>${v.map(x=>{
     let enc=x.keys.map(encodeURIComponent).join(",");
-    return`<label class=task><input class=tcheck data-k="${enc}" type=checkbox><span><b>${esc(x.r.n)}</b><div class=help>Bedarf ${fmt(roundDisplayAmount(x.rawTarget,x.u))} ${esc(x.u)} → Produktion ${fmt(roundDisplayAmount(x.production,x.u))} ${esc(x.u)} · ${x.events.map(e=>esc(e.n)).join(", ")} · aktiv ca. ${x.active} Min.${x.passive?` · Gar/Wartezeit ca. ${x.passive} Min.`:""}</div></span></label>`;
+    return`<label class=task><input class=tcheck data-k="${enc}" type=checkbox><span><b>${esc(x.r.n)}</b><div class=help>Bedarf ${fmt(roundDisplayAmount(x.rawTarget,x.u))} ${esc(x.u)} → Produktion ${fmt(roundDisplayAmount(x.production,x.productionUnit))} ${esc(x.productionUnit)} · ${x.events.map(e=>esc(e.n)).join(", ")} · aktiv ca. ${x.active} Min.${x.passive?` · Gar/Wartezeit ca. ${x.passive} Min.`:""}</div></span></label>`;
   }).join("")}</div>`).join("");
   $$(".tcheck").forEach(c=>c.onchange=async()=>{
     let keys=c.dataset.k.split(",").filter(Boolean).map(decodeURIComponent);
@@ -174,12 +407,246 @@ function renderToday(){
   })
 }
 
-function renderEvents(){let view=$("eventView")?.value||"upcoming",t=todayISO(),eventList=S.e.filter(e=>view==="all"||(view==="upcoming"?e.date>=t:e.date<t));$("eventChoices").innerHTML=S.d.length?S.d.map(d=>`<label class=task><input class=dishPick type=checkbox value="${d.id}"><span><b>${esc(d.n)}</b><div class=help>${d.c.length} Komponenten</div></span></label>`).join(""):"<div class=warn>Erst ein Gericht anlegen.</div>";$("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div></div>`).join(""):"<div class=card>Noch keine Events.</div>";$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
-function startEventEdit(id){let e=S.e.find(x=>x.id===id);if(!e)return;editE=id;$("en").value=e.n;$("ed").value=e.date;$("ep").value=e.p;$$(".dishPick").forEach(x=>x.checked=e.ds.includes(x.value));$("eventTitle").textContent="Event bearbeiten";$("eventBannerText").textContent="Bearbeitungsmodus: "+e.n;$("eventBanner").classList.add("on");$("saveEvent").textContent="Änderungen speichern";nav("events")}
-function cancelEvent(){editE=null;$("eventStatus").textContent="";$("en").value="";$("ed").value="";$("ep").value=100;$$(".dishPick").forEach(x=>x.checked=false);$("eventTitle").textContent="Neues Event";$("eventBanner").classList.remove("on");$("saveEvent").textContent="Event speichern"}$("cancelEvent").onclick=cancelEvent;
-$("saveEvent").onclick=async()=>{let n=$("en").value.trim(),date=$("ed").value,p=+$("ep").value,ds=$$(".dishPick:checked").map(x=>x.value);if(!validPax(p)){$("eventStatus").innerHTML=`<div class=err>${paxError}</div>`;return}if(!n||!date||!ds.length){$("eventStatus").innerHTML="<div class=err>Bitte alle Pflichtfelder ausfüllen.</div>";return}$("eventStatus").textContent="";let v={n,date,p,ds};if(editE){let i=S.e.findIndex(x=>x.id===editE);S.e[i]={...S.e[i],...v};invalidateEventTasks(S.e[i].id)}else S.e.push({id:uid(),...v});cancelEvent();await save();renderAll()};
-async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie"};S.e.push(c);await save();renderAll();startEventEdit(c.id)}
-async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|"));await save();renderAll()}
+function pendingDishes(e){
+  return Array.isArray(e.meta?.unassignedDishes)
+    ?[...new Set(e.meta.unassignedDishes.filter(name=>typeof name==="string"&&name.trim()))]:[];
+}
+function eventWarnings(e){
+  const issues=pendingDishes(e).map(name=>`„${name}“ ist noch keinem Gericht zugeordnet.`);
+  if(!validPax(Number(e.p)))issues.push("Gästezahl fehlt oder ist ungültig.");
+  if(!e.ds.length&&!issues.length)issues.push("Es ist noch kein Gericht eingeplant.");
+  for(const id of new Set(e.ds)){
+    const dish=S.d.find(d=>d.id===id);
+    if(!dish){issues.push("Ein eingeplantes Gericht ist nicht mehr vorhanden.");continue;}
+    if(!dish.c.length)issues.push(`„${dish.n}“ hat keine Rezeptkomponenten.`);
+    for(const c of dish.c){
+      const r=S.r.find(r=>r.id===c.id);
+      if(!r){issues.push(`„${dish.n}“ verweist auf ein fehlendes Rezept.`);continue;}
+      const label=`„${dish.n}“ / „${r.n}“`;
+      if(!Number.isFinite(Number(r.y))||Number(r.y)<=0){issues.push(`${label}: Die Rezeptausbeute ist ungültig.`);continue;}
+      if(!Number.isFinite(Number(c.q))||c.q<=0){issues.push(`${label}: Menge pro Gast fehlt oder ist ungültig.`);continue;}
+      if(factor(r,Number(c.q),c.u)==null){
+        const note=c.u==="pax"&&r.u!=="pax"&&!Number(r.p)?"Pax-Basis fehlt":`Einheit ${c.u||"fehlt"} passt nicht zur Rezeptbasis (${r.u||"fehlt"})`;
+        issues.push(`${label}: ${note}.`);
+        continue;
+      }
+      if(!r.a.length||r.a.some(i=>!usableIngredient(i)))issues.push(`${label}: Mindestens eine Zutatenmenge oder Einheit fehlt oder ist ungültig.`);
+    }
+  }
+  return [...new Set(issues)];
+}
+function usableIngredient(i){return !!i.n&&!!i.u&&Number.isFinite(Number(i.a))&&i.a>0;}
+function renderEventWarnings(host,events){
+  const out=$(host),needsReview=events.map(event=>({event,issues:eventWarnings(event)})).filter(x=>x.issues.length);
+  out.hidden=!needsReview.length;
+  out.innerHTML=needsReview.length?`<div class="card plan-warning"><h3>Event-Check: Einkauf und Produktion prüfen</h3>
+    <p>Die Listen zeigen nur berechenbare Mengen. Offene Positionen fehlen.</p>
+    ${needsReview.map(({event,issues})=>`<div class="event-issue"><b>${esc(event.n)}</b><ul>${issues.map(issue=>`<li>${esc(issue)}</li>`).join("")}</ul>
+      <button class="small audit-edit" data-id="${esc(event.id)}">Event bearbeiten</button></div>`).join("")}</div>`:"";
+  out.querySelectorAll(".audit-edit").forEach(button=>button.onclick=()=>startEventEdit(button.dataset.id));
+}
+function renderPendingDishes(names){
+  const out=$("eventUnassigned");
+  out.hidden=!names.length;
+  out.innerHTML=names.length?`<div class="warn"><b>Noch nicht zugeordnete Importgerichte</b>
+    <p>Wähle ein vorhandenes Gericht oder lass die Position bewusst weg.</p>
+    ${names.map(name=>`<label class="unassigned-row">${esc(name)}
+      <select class="unassigned-select" data-name="${esc(name)}">
+        <option value="">Offen lassen</option><option value="skip:">Nicht einplanen</option>
+        ${S.d.map(d=>`<option value="${esc("dish:"+d.id)}">${esc(d.n)}</option>`).join("")}
+      </select></label>`).join("")}</div>`:"";
+}
+function eventPlanSnapshot(event){
+  const production=groupedTasks([event]).map(x=>({
+    id:x.r.id,label:x.r.n,unit:x.productionUnit,amount:roundDisplayAmount(x.production,x.productionUnit)
+  }));
+  const purchase=purchaseRows([event]).map(i=>{
+    const row=purchaseRowAmount(i);
+    return {id:i.canonical,label:i.name,unit:row.primaryUnit,amount:row.primaryAmount};
+  });
+  return {production,purchase,partial:eventWarnings(event).length>0};
+}
+function compareEventPlans(before,after){
+  const a=eventPlanSnapshot(before),b=eventPlanSnapshot(after);
+  return {fromPax:before.p,toPax:after.p,partial:a.partial||b.partial,
+    production:CCPlanDelta.compareRows(a.production,b.production),
+    purchase:CCPlanDelta.compareRows(a.purchase,b.purchase)};
+}
+const deltaFormat=new Intl.NumberFormat("de-DE",{maximumFractionDigits:3});
+function renderPlanDiff(change,heading="Änderungen gegenüber dem gespeicherten Stand"){
+  if(!change||!Array.isArray(change.production)||!Array.isArray(change.purchase))return "";
+  function section(rows,label){
+    if(!rows.length)return "";
+    return `<div><h4>${label}</h4><ul>${rows.filter(row=>row&&Number.isFinite(row.delta)).map(row=>{
+      const abs=Math.abs(row.delta),qty=abs<0.001?"<0,001":deltaFormat.format(abs);
+      return `<li><strong>${esc(row.label)}</strong><span>${row.delta>0?"+":"−"}${esc(qty)} ${esc(row.unit)}
+        <small>${deltaFormat.format(row.before)} → ${deltaFormat.format(row.after)}</small></span></li>`;
+    }).join("")}</ul></div>`;
+  }
+  const pax=Number(change.fromPax)!==Number(change.toPax)?` · ${esc(change.fromPax)} → ${esc(change.toPax)} Pax`:"";
+  return `<div class="plan-comparison"><b>${esc(heading)}${pax}</b>
+    ${change.partial?'<p class="warn">Teilplan: Nicht berechenbare Mengen sind im Vergleich nicht enthalten.</p>':""}
+    ${section(change.production,"Produktion")}${section(change.purchase,"Einkauf")}
+    ${!change.production.length&&!change.purchase.length?'<p class="help">Keine Mengenänderungen.</p>':""}</div>`;
+}
+function eventDraft(old){
+  const ds=$$(".dishPick:checked").map(x=>x.value),unassignedDishes=[];
+  for(const select of $$(".unassigned-select")){
+    if(select.value.startsWith("dish:"))ds.push(select.value.slice(5));
+    else if(!select.value)unassignedDishes.push(select.dataset.name);
+  }
+  const service=$("eservice").value||legacyEventService;
+  return {n:$("en").value.trim(),date:$("ed").value,p:+$("ep").value,ds:[...new Set(ds)],
+    meta:{...old?.meta,service,unassignedDishes,
+      location:$("eventLocation").value.trim(),allergies:$("eventDietary").value.trim(),teamNotes:$("eventTeamNotes").value.trim()}};
+}
+$("previewEventChanges").onclick=()=>{
+  const old=S.e.find(e=>e.id===editE),candidate=eventDraft(old),out=$("eventChangePreview");
+  out.hidden=false;
+  out.innerHTML=old&&candidate.date&&validPax(candidate.p)
+    ?renderPlanDiff(compareEventPlans(old,{...old,...candidate}))
+    :'<p class="err">Für die Vorschau ein Datum und eine gültige Gästezahl angeben.</p>';
+};
+$("eventChoices").onchange=$("eventUnassigned").onchange=$("ep").oninput=$("ed").oninput=()=>{
+  $("eventChangePreview").hidden=true;
+};
+
+const printCss=document.createElement("style");
+printCss.textContent=CCPrint.styles+CCPrint.styles.split("@media print")[0].replaceAll("#eventPrintSheet","#eventPrintPreview");
+document.head.append(printCss);
+let printEventId=null;
+function openEventPrint(id){
+  const event=S.e.find(e=>e.id===id);
+  if(!event)return;
+  printEventId=id;
+  const stations=[...new Set([...eventTasks(event).filter(x=>x.f!=null).map(x=>station(x.r)),...prepForEvent(event).map(x=>station(x.r))])].sort((a,b)=>a.localeCompare(b,"de"));
+  const picker=$("eventPrintStation"),current=$("prodStation").value;
+  picker.replaceChildren(...(stations.length?stations.map(st=>new Option(st,st)):[new Option("Kein Posten verfügbar","")]));
+  if(stations.includes(current))picker.value=current;
+  picker.disabled=!stations.length;
+  renderEventPrint();
+  $("eventPrintDialog").showModal();
+}
+function renderEventPrint(){
+  const event=S.e.find(e=>e.id===printEventId);
+  if(!event)return;
+  const st=$("eventPrintStation").value,done=new Set(S.prepDone);
+  const production=st?groupedTasks([event],{stationFilter:st}).sort((a,b)=>a.due.localeCompare(b.due)).map(x=>({
+    label:x.r.n,quantity:`${fmt(roundDisplayAmount(x.production,x.productionUnit))} ${x.productionUnit}`,date:x.due,done:x.done
+  })):[];
+  const prep=st?prepPhases.flatMap(phase=>prepForEvent(event,st).filter(x=>x.step.phase===phase.id).map(x=>({
+    label:x.step.text,phase:phase.label,date:addDays(event.date,phase.offset),recipe:x.r.n,done:done.has(x.key)
+  }))):[];
+  const warnings=eventWarnings(event);
+  const html=CCPrint.renderSheet({title:event.n,date:event.date,service:event.meta?.service,pax:event.p,station:st,production,prep,warnings});
+  $("eventPrintPreview").innerHTML=html;
+  $("eventPrintSheet").innerHTML=html;
+}
+$("eventPrintStation").onchange=renderEventPrint;
+$("eventPrintClose").onclick=()=>$("eventPrintDialog").close();
+$("eventPrintDialog").addEventListener("close",()=>document.body.classList.remove("print-event-sheet"));
+window.addEventListener("afterprint",()=>document.body.classList.remove("print-event-sheet"));
+$("eventPrintGo").onclick=()=>{
+  renderEventPrint();
+  document.body.classList.add("print-event-sheet");
+  window.print();
+};
+
+let briefEventId=null;
+function refreshEventBrief(){
+  const event=S.e.find(e=>e.id===briefEventId);
+  if(!event)return;
+  const prep=prepForEvent(event),done=new Set(S.prepDone);
+  $("eventBriefText").value=CCEventBrief.compose({
+    name:event.n,date:new Date(event.date+"T12:00:00").toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit",year:"numeric"}),
+    pax:event.p,service:event.meta?.service,location:event.meta?.location,dietary:event.meta?.allergies,teamNotes:event.meta?.teamNotes,
+    dishes:event.ds.map(id=>S.d.find(d=>d.id===id)?.n).filter(Boolean),
+    openCount:eventWarnings(event).length,prepDone:prep.filter(x=>done.has(x.key)).length,prepTotal:prep.length
+  },$("eventBriefDietary").checked);
+  $("eventBriefFeedback").textContent="";
+}
+function openEventBrief(id){
+  const event=S.e.find(e=>e.id===id);
+  if(!event)return;
+  briefEventId=id;
+  $("eventBriefDietary").checked=false;
+  $("eventBriefDietaryLabel").hidden=!event.meta?.allergies;
+  refreshEventBrief();
+  $("eventBriefDialog").showModal();
+}
+$("eventBriefDietary").onchange=refreshEventBrief;
+$("eventBriefClose").onclick=()=>$("eventBriefDialog").close();
+$("eventBriefCopy").onclick=async()=>{
+  const area=$("eventBriefText"),id=briefEventId;
+  try{
+    await navigator.clipboard.writeText(area.value);
+    if(id===briefEventId&&$("eventBriefDialog").open)$("eventBriefFeedback").textContent="Text kopiert.";
+  }catch{
+    if(id!==briefEventId||!$("eventBriefDialog").open)return;
+    area.focus();area.select();area.setSelectionRange(0,area.value.length);
+    $("eventBriefFeedback").textContent="Text markiert. Du kannst ihn jetzt manuell kopieren.";
+  }
+};
+function fillEventDetails(meta={}){
+  $("eventLocation").value=meta?.location||"";
+  $("eventDietary").value=meta?.allergies||"";
+  $("eventTeamNotes").value=meta?.teamNotes||"";
+  $("eventExtra").open=false;
+}
+
+function renderEvents(){
+  const checked=new Set($$(".dishPick:checked").map(input=>input.value));
+  $("eventChoices").innerHTML=S.d.length?S.d.map(d=>`<label class=task><input class=dishPick type=checkbox value="${d.id}"><span><b>${esc(d.n)}</b><div class=help>${d.c.length} Komponenten</div></span></label>`).join("") :"<div class=warn>Erst ein Gericht anlegen.</div>";
+  $$(".dishPick").forEach(input=>input.checked=checked.has(input.value));
+  renderEventCards();
+}
+function renderEventCards(){
+  const view=$("eventView").value,t=todayISO(),query=$("eventSearch").value.trim();
+  const eventList=S.e.filter(e=>(view==="all"||(view==="upcoming"?e.date>=t:e.date<t))&&CCEventBrief.matches(e,query));
+  $("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eprint data-id="${esc(e.id)}">Prep-Zettel</button><button class=ebrief data-id="${esc(e.id)}">Briefing</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div>
+${eventWarnings(e).length?`<p class="warn event-check-tag">Event-Check: ${eventWarnings(e).length} offene Hinweise</p>`:""}
+${e.planChange?`<details class="event-changes"><summary>Letzte Mengenänderung</summary>${renderPlanDiff(e.planChange,"Vorher → nachher")}</details>`:""}
+</div>`).join("") :`<div class=card>${query?"Keine passenden Events. Prüfe Suche und Eventanzeige.":"Keine Events in dieser Ansicht."}</div>`;$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eprint").forEach(b=>b.onclick=()=>openEventPrint(b.dataset.id));$$(".ebrief").forEach(b=>b.onclick=()=>openEventBrief(b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
+let legacyEventService="";
+function fillEventService(value){
+  const raw=typeof value==="string"?value:"";
+  const clock=serviceClock(raw);
+  legacyEventService=clock?"":raw;
+  $("eservice").value=clock;
+  $("eventServiceHint").textContent=legacyEventService?"Importiert: "+legacyEventService:"";
+  $("eventServiceHint").hidden=!legacyEventService;
+  $("clearEventService").hidden=!(clock||legacyEventService);
+}
+$("eservice").oninput=()=>{
+  legacyEventService="";
+  $("eventServiceHint").hidden=true;
+  $("clearEventService").hidden=!$("eservice").value;
+};
+$("clearEventService").onclick=()=>{fillEventService("");$("eservice").focus();};
+
+function startEventEdit(id){let e=S.e.find(x=>x.id===id);if(!e)return;editE=id;$("en").value=e.n;$("ed").value=e.date;$("ep").value=e.p;fillEventService(e.meta?.service);fillEventDetails(e.meta);renderPendingDishes(pendingDishes(e));$("previewEventChanges").hidden=false;$("eventChangePreview").hidden=true;$$(".dishPick").forEach(x=>x.checked=e.ds.includes(x.value));$("eventTitle").textContent="Event bearbeiten";$("eventBannerText").textContent="Bearbeitungsmodus: "+e.n;$("eventBanner").classList.add("on");$("saveEvent").textContent="Änderungen speichern";nav("events")}
+function cancelEvent(){editE=null;$("eventStatus").textContent="";$("en").value="";$("ed").value="";$("ep").value=100;fillEventService("");fillEventDetails();renderPendingDishes([]);$("previewEventChanges").hidden=true;$("eventChangePreview").hidden=true;$$(".dishPick").forEach(x=>x.checked=false);$("eventTitle").textContent="Neues Event";$("eventBanner").classList.remove("on");$("saveEvent").textContent="Event speichern"}$("cancelEvent").onclick=cancelEvent;
+$("saveEvent").onclick=async()=>{
+  const index=S.e.findIndex(e=>e.id===editE),old=S.e[index],candidate=eventDraft(old);
+  const {n,date,p,ds}=candidate;
+  if(!validPax(p)){$("eventStatus").innerHTML=`<div class=err>${paxError}</div>`;return;}
+  if(!n||!date||(!old&&!ds.length)){$("eventStatus").innerHTML="<div class=err>Bitte alle Pflichtfelder ausfüllen.</div>";return;}
+  if(old){
+    const changedPlan=old.p!==p||old.ds.length!==ds.length||old.ds.some(id=>!ds.includes(id));
+    const updated={...old,...candidate};
+    if(changedPlan){
+      const change=compareEventPlans(old,updated);
+      updated.planChange=(change.production.length||change.purchase.length||old.p!==p)?change:undefined;
+    }
+    S.e[index]=updated;
+    if(changedPlan||old.date!==date)invalidateEventTasks(old.id);
+  }else S.e.push({id:uid(),...candidate});
+  cancelEvent();
+  await save();
+  renderAll();
+};
+async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie",planChange:undefined};S.e.push(c);await save();renderAll();startEventEdit(c.id)}
+async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|")&&!k.startsWith("stock:"+eventScope(id)+"|"));await save();renderAll()}
 
 function renderProduction(){
   const {events}=renderEventFilter("prod");
@@ -187,14 +654,16 @@ function renderProduction(){
   $("prodStation").innerHTML='<option value="">Alle Posten</option>'+sts.map(x=>`<option>${esc(x)}</option>`).join("");
   if(sts.includes(old))$("prodStation").value=old;
 
+  renderPrepPlan(events,$("prodStation").value);
+  renderEventWarnings("productionCheck",events);
   let a=groupedTasks(events,{stationFilter:$("prodStation").value})
     .sort((x,y)=>x.due.localeCompare(y.due)||x.st.localeCompare(y.st)||x.r.n.localeCompare(y.r.n));
 
   if(!a.length){$("productionOut").innerHTML="<div class=card>Keine Produktion.</div>";return}
   let by={};a.forEach(x=>(by[x.st]??=[]).push(x));
   $("productionOut").innerHTML=Object.entries(by).map(([st,v])=>`<div class=card><div class=stationHead><h3>${esc(st)}</h3><span class=badge>${v.length} Positionen</span></div>${v.map(x=>{
-    let enc=x.keys.map(encodeURIComponent).join(","),reserve=Math.max(0,x.production-x.rawTarget);
-    return`<div class=due><div class=dueTitle>${dayLabel(x.due)} · ${x.due}</div><label class=task><input class=pcheck data-k="${enc}" type=checkbox ${x.done?"checked":""}><span><b>${esc(x.r.n)} · Produktion ${fmt(roundDisplayAmount(x.production,x.u))} ${esc(x.u)}</b><div class=help>Bedarf ${fmt(roundDisplayAmount(x.rawTarget,x.u))} ${esc(x.u)}${x.r.waste?` · Verschnitt ${x.r.waste}%`:""}${x.r.buf?` · Puffer ${x.r.buf}%`:""}${x.r.roundBatch?` · volle Chargen`:""}${reserve?` · Reserve ${fmt(roundDisplayAmount(reserve,x.u))} ${esc(x.u)}`:""} · aktiv ca. ${x.active} Min.${x.passive?` · Gar/Wartezeit ca. ${x.passive} Min.`:""} · ${x.events.map(e=>esc(e.n)).join(", ")}</div></span></label></div>`;
+    let enc=x.keys.map(encodeURIComponent).join(","),reserve=x.u===x.productionUnit?Math.max(0,x.production-x.rawTarget):0;
+    return`<div class=due><div class=dueTitle>${dayLabel(x.due)} · ${x.due}</div><label class=task><input class=pcheck data-k="${enc}" type=checkbox ${x.done?"checked":""}><span><b>${esc(x.r.n)} · Produktion ${fmt(roundDisplayAmount(x.production,x.productionUnit))} ${esc(x.productionUnit)}</b><div class=help>Bedarf ${fmt(roundDisplayAmount(x.rawTarget,x.u))} ${esc(x.u)}${x.r.waste?` · Verschnitt ${x.r.waste}%`:""}${x.r.buf?` · Puffer ${x.r.buf}%`:""}${x.r.roundBatch?` · volle Chargen`:""}${reserve?` · Reserve ${fmt(roundDisplayAmount(reserve,x.u))} ${esc(x.u)}`:""} · aktiv ca. ${x.active} Min.${x.passive?` · Gar/Wartezeit ca. ${x.passive} Min.`:""} · ${x.events.map(e=>esc(e.n)).join(", ")}</div></span></label></div>`;
   }).join("")}</div>`).join("");
   $$(".pcheck").forEach(c=>c.onchange=async()=>{
     let ks=c.dataset.k.split(",").filter(Boolean).map(decodeURIComponent);
@@ -204,27 +673,116 @@ function renderProduction(){
   })
 }
 
-function renderShopping(){
-  const {events,scope}=renderEventFilter("shop");
+function purchaseRows(events){
   // Use the production plan's grouping and rounding. Work on different prep
   // dates cannot share a batch, but the ingredient order can still be combined.
   const contributions=groupedTasks(events).flatMap(({r,plan})=>
-    plan?r.a.map(i=>({
+    plan?r.a.filter(usableIngredient).map(i=>({
       name:i.n,amount:i.a*plan.finalFactor,unit:i.u,category:i.c,
       pack:i.pack||0,packUnit:i.packUnit||i.u
     })):[]
   );
-  let a=aggregateIngredients(contributions).map(i=>({...i,cat:cat(i.name,i.category)}));
-  if($("shopSort").value==="alpha")a.sort((x,y)=>x.name.localeCompare(y.name));else a.sort((x,y)=>x.cat.localeCompare(y.cat)||x.name.localeCompare(y.name));
+  return aggregateIngredients(contributions).map(i=>({...i,cat:cat(i.name,i.category)}));
+}
+let editingStockKey=null;
+const stockKey=row=>JSON.stringify([row.canonical,row.unit]);
+const stockFmt=n=>Number(n).toLocaleString("de-DE",{maximumFractionDigits:6});
+function stockScope(scope){return S.useStock?"stock:"+scope:scope;}
+function renderStock(){
+  $("useStock").checked=S.useStock;
+  const out=$("stockOut");
+  out.innerHTML=S.stock.length?S.stock.map((row,index)=>`<div class="stock-row"><b>${esc(row.name)}</b><span>${esc(stockFmt(row.amount))} ${esc(row.unit)}</span>
+    <button class="small stock-edit" type="button" data-index="${index}">Bearbeiten</button>
+    <button class="small stock-remove" type="button" data-index="${index}">Entfernen</button></div>`).join(""):'<p class="help">Kein Vorrat eingetragen.</p>';
+  out.querySelectorAll(".stock-edit").forEach(button=>button.onclick=()=>{
+    const row=S.stock[Number(button.dataset.index)];if(!row)return;
+    editingStockKey=stockKey(row);
+    $("stockName").value=row.name;$("stockAmount").value=row.amount;$("stockUnit").value=row.unit;
+    $("stockAmount").focus();
+  });
+  out.querySelectorAll(".stock-remove").forEach(button=>button.onclick=async()=>{
+    const index=Number(button.dataset.index),row=S.stock[index];
+    if(row&&stockKey(row)===editingStockKey){
+      editingStockKey=null;$("stockName").value="";$("stockAmount").value="";
+    }
+    S.stock=S.stock.filter((_,i)=>i!==index);
+    $("stockStatus").textContent="";
+    renderShopping();await save();
+  });
+}
+$("saveStock").onclick=async()=>{
+  const text=$("stockAmount").value.trim();
+  const amount=/^\d+(?:[.,]\d+)?$/u.test(text)?Number(text.replace(",",".")):NaN;
+  const [row]=normalizeStock([{name:$("stockName").value,amount,unit:$("stockUnit").value}]);
+  if(!row){$("stockStatus").innerHTML='<p class="err">Zutat und eine positive Menge eingeben; Stück nur ganzzahlig.</p>';return;}
+  S.stock=normalizeStock([...S.stock.filter(item=>stockKey(item)!==editingStockKey),row]);
+  editingStockKey=null;
+  $("stockName").value="";$("stockAmount").value="";
+  $("stockStatus").textContent="Vorrat gespeichert.";
+  renderShopping();await save();
+};
+$("useStock").onchange=async()=>{
+  S.useStock=$("useStock").checked;
+  renderShopping();await save();
+};
+
+function purchaseRowAmount(i){
+  const amount=roundDisplayAmount(i.a,i.u),purchase=calculatePurchase(amount,i.u,i.packOptions);
+  return {amount,purchase,primaryAmount:purchase.kind==="packed"?purchase.ordered:amount,
+    primaryUnit:purchase.kind==="packed"?purchase.need.u:i.u};
+}
+function shopRowPlan(i,scope){
+  const gross=roundDisplayAmount(i.a,i.u);
+  const {used,rest}=S.useStock?deductStock({...i,a:gross},S.stock):{used:0,rest:gross};
+  const covered=gross>0&&rest===0&&used>0;
+  const {amount,purchase,primaryAmount,primaryUnit}=purchaseRowAmount({...i,a:rest});
+  const key=`${scope}|${i.canonical}|${primaryUnit}|${Number(primaryAmount).toFixed(3)}`;
+  return {gross,used,covered,amount,purchase,primaryAmount,primaryUnit,key,checked:S.shop.includes(key)};
+}
+function stockShoppingView(){
+  const {events,scope:defaultScope}=renderEventFilter("shop"),scope=stockScope(defaultScope);
+  const items=purchaseRows(events);
+  if($("shopSort").value==="alpha")items.sort((x,y)=>x.name.localeCompare(y.name));
+  else items.sort((x,y)=>x.cat.localeCompare(y.cat)||x.name.localeCompare(y.name));
+  return {events,scope,items};
+}
+$("exportShopping").onclick=()=>{
+  const {events,scope,items}=stockShoppingView();
+  if(!items.length)return;
+  const event=S.e.find(e=>e.id===$("shopEvent").value),range=$("shopRange").selectedOptions[0]?.textContent;
+  const label=event?`${event.n} · ${event.date}`:`Sammelliste · ${range}`;
+  const warning=events.some(e=>eventWarnings(e).length)?"Teilplan: Event-Check prüfen.":"";
+  const rows=items.map(i=>{
+    const row=shopRowPlan(i,scope);
+    const conflict=!row.covered&&row.purchase.kind==="conflict";
+    const note=[warning,conflict?"Gebinde prüfen.":"",(!row.covered&&row.purchase.kind==="packed")?`${row.purchase.packs} × ${stockFmt(row.purchase.pack.amount)} ${row.purchase.pack.unit}`:""].filter(Boolean).join(" ");
+    return {scope:label,name:i.name,amount:row.primaryAmount,unit:row.primaryUnit,
+      action:row.covered?"Im Vorrat":conflict?"Gebinde prüfen":row.purchase.kind==="packed"?"Bestellen":"Bedarf",
+      category:i.cat,gross:row.gross,stock:row.used,checked:row.covered?"":row.checked?"Ja":"Nein",note};
+  });
+  const url=URL.createObjectURL(new Blob([CCShoppingCSV.serialize(rows)],{type:"text/csv;charset=utf-8"}));
+  const link=document.createElement("a");
+  const slug=(event?.n??"Sammelliste").replace(/[^\p{L}\p{N}-]+/gu,"-").slice(0,55)||"Event";
+  link.href=url;link.download=`Einkauf-${slug}-${event?.date??todayISO()}.csv`;
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+};
+
+function renderShopping(){
+  const {events,scope,items:a}=stockShoppingView();
+  renderEventWarnings("shoppingCheck",events);renderStock();
+  $("exportShopping").disabled=!a.length;
   if(!a.length){$("shoppingOut").innerHTML="Kein Einkaufsbedarf.";S.shop=S.shop.filter(k=>!k.startsWith(`${scope}|`));save();return}
   const activeKeys=[];
   const groupedByCategory=$("shopSort").value!=="alpha";
   let line=i=>{
-    let amount=roundDisplayAmount(i.a,i.u),purchase=calculatePurchase(amount,i.u,i.packOptions);
-    let primaryAmount=amount,primaryUnit=i.u,action="Bedarf",details=[],warning=false;
+    const {gross,used,covered,amount,purchase,primaryAmount,primaryUnit,key,checked}=shopRowPlan(i,scope);
+    let action="Bedarf",details=[],warning=false;
     if(!groupedByCategory)details.push(i.cat);
-    if(purchase.kind==="packed"){
-      primaryAmount=purchase.ordered;primaryUnit=purchase.need.u;action="bestellen";
+    if(used>0)details.push(`Gesamtbedarf ${stockFmt(gross)} ${i.u} · aus Vorrat ${stockFmt(used)} ${i.u}`);
+    if(covered)action="Im Vorrat";
+    else if(purchase.kind==="packed"){
+      action="bestellen";
       if(purchase.over)details.push(`Bedarf ${fmt(amount)} ${i.u}`);
       details.push(`${purchase.packs} × ${fmt(purchase.pack.amount)} ${purchase.pack.unit}`);
       if(purchase.over)details.push(`Überhang ${fmt(purchase.over)} ${purchase.need.u}`);
@@ -232,8 +790,9 @@ function renderShopping(){
       warning=true;
       details.push(`Gebinde prüfen: ${purchase.options.map(option=>`${fmt(option.amount)} ${option.unit}`).join(" / ")}`);
     }
-    let k=`${scope}|${i.canonical}|${primaryUnit}|${Number(primaryAmount).toFixed(3)}`;activeKeys.push(k);
-    return`<label class="shopline${warning?" shopline-warning":""}"><input class=scheck data-k="${esc(k)}" type=checkbox ${S.shop.includes(k)?"checked":""}><span class=shopbody><b>${esc(i.name)}</b>${details.length?`<span class="help shopmeta">${details.map(esc).join(" · ")}</span>`:""}</span><span class=shopqty><b>${fmt(primaryAmount)} ${esc(primaryUnit)}</b><small>${action}</small></span></label>`;
+    if(!covered)activeKeys.push(key);
+    const indicator=covered?'<span class="stock-covered" aria-label="Vorrat reicht">✓</span>':`<input class=scheck data-k="${esc(key)}" type=checkbox ${checked?"checked":""}>`;
+    return`<label class="shopline${warning?" shopline-warning":""}">${indicator}<span class=shopbody><b>${esc(i.name)}</b>${details.length?`<span class="help shopmeta">${details.map(esc).join(" · ")}</span>`:""}</span><span class=shopqty><b>${fmt(primaryAmount)} ${esc(primaryUnit)}</b><small>${action}</small></span></label>`;
   };
   if($("shopSort").value==="alpha")$("shoppingOut").innerHTML=a.map(line).join("");
   else{let by={};a.forEach(i=>(by[i.cat]??=[]).push(i));$("shoppingOut").innerHTML=Object.entries(by).map(([c,v])=>`<div class=category><h3>${esc(c)}</h3>${v.map(line).join("")}</div>`).join("")}
@@ -270,7 +829,7 @@ function renderStations(){
     .sort((x,y)=>x.due.localeCompare(y.due)||x.st.localeCompare(y.st)||x.r.n.localeCompare(y.r.n));
   $("stationOut").innerHTML=a.length?a.map(x=>{
     let enc=x.keys.map(encodeURIComponent).join(",");
-    return`<label class=task><input class=stcheck data-k="${enc}" type=checkbox ${x.done?"checked":""}><span><b>${esc(x.r.n)}</b><div class=help>${x.st} · Bedarf ${fmt(roundDisplayAmount(x.rawTarget,x.u))} ${esc(x.u)} → Produktion ${fmt(roundDisplayAmount(x.production,x.u))} ${esc(x.u)} · ${x.events.map(e=>esc(e.n)).join(", ")} · ${dayLabel(x.due)}</div></span></label>`;
+    return`<label class=task><input class=stcheck data-k="${enc}" type=checkbox ${x.done?"checked":""}><span><b>${esc(x.r.n)}</b><div class=help>${x.st} · Bedarf ${fmt(roundDisplayAmount(x.rawTarget,x.u))} ${esc(x.u)} → Produktion ${fmt(roundDisplayAmount(x.production,x.productionUnit))} ${esc(x.productionUnit)} · ${x.events.map(e=>esc(e.n)).join(", ")} · ${dayLabel(x.due)}</div></span></label>`;
   }).join(""):"Keine Aufgaben.";
   $$(".stcheck").forEach(c=>c.onchange=async()=>{
     let ks=c.dataset.k.split(",").filter(Boolean).map(decodeURIComponent);
@@ -355,9 +914,9 @@ function renderFunctionReview(o){
   $("frNotes").value=o.notes||"";
   let menu=o.d||[];
   $("functionDishReview").innerHTML=menu.length?menu.map((name,i)=>{
-    let best=bestDishMatch(name),score=best?.score||0,cls=score>=.78?"ok":score>=.45?"warn":"err";
-    let opts=['<option value="">Nicht zugeordnet</option>',...S.d.map(d=>`<option value="${d.id}" ${best&&best.d.id===d.id&&score>=.45?"selected":""}>${esc(d.n)}</option>`)].join("");
-    return `<div class="mini functionDishRow" data-source="${esc(name)}"><div class=row><div><b>${esc(name)}</b><div class=help>${score>=.78?"Sicher erkannt":score>=.45?"Ähnliche Zuordnung gefunden":"Kein passendes Gericht gefunden"}</div></div><span class="${cls}">${Math.round(score*100)}%</span></div><select class=functionDishSelect data-i="${i}">${opts}</select></div>`;
+    let best=bestDishMatch(name),score=best?.score||0,cls=score>=1?"ok":score>=.45?"warn":"err";
+    let opts=['<option value="">Nicht zugeordnet</option>',...S.d.map(d=>`<option value="${d.id}" ${best&&best.d.id===d.id&&score===1?"selected":""}>${esc(d.n)}</option>`)].join("");
+    return `<div class="mini functionDishRow" data-source="${esc(name)}"><div class=row><div><b>${esc(name)}</b><div class=help>${score===1?"Sicher erkannt":score>=.45?`Vorschlag: ${esc(best.d.n)}. Bitte manuell auswählen.`:"Kein passendes Gericht gefunden"}</div></div><span class="${cls}">${Math.round(score*100)}%</span></div><select class=functionDishSelect data-i="${i}">${opts}</select></div>`;
   }).join(""):'<div class=warn>Kein Menü erkannt. Du kannst das Event trotzdem anlegen und Gerichte später ergänzen.</div>';
   $("functionResult").innerHTML=`<div class=ok>Analyse fertig: ${o.d.length} Menüposition(en) gefunden. Bitte kurz prüfen.</div>`;
 }
@@ -400,13 +959,15 @@ $("createFunctionEvent").onclick=async()=>{
   let n=$("frName").value.trim(),date=$("frDate").value,p=+$("frPax").value;
   if(!validPax(p)){$("functionCreateStatus").innerHTML=`<div class=err>${paxError}</div>`;return}
   if(!n||!date){$("functionCreateStatus").innerHTML='<div class=err>Name und Datum müssen vorhanden sein.</div>';return}
-  let ds=$$(".functionDishSelect").map(x=>x.value).filter(Boolean);
+  const choices=$$(".functionDishSelect");
+  const ds=[...new Set(choices.map(x=>x.value).filter(Boolean))];
+  const unassignedDishes=choices.filter(x=>!x.value).map(x=>x.closest(".functionDishRow").dataset.source);
   let meta={
     service:$("frService").value.trim(),
     location:$("frLocation").value.trim(),
     contact:$("frContact").value.trim(),
     allergies:$("frAllergies").value.trim(),
-    notes:$("frNotes").value.trim()
+    notes:$("frNotes").value.trim(),unassignedDishes
   };
   S.e.push({id:uid(),n,date,p,ds,meta});
   await save();renderAll();
@@ -414,7 +975,7 @@ $("createFunctionEvent").onclick=async()=>{
   nav("events");
 };
 $("exportBtn").onclick=()=>{let b=new Blob([JSON.stringify(S,null,2)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="CateringCompanion_Backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
-$("importFile").onchange=e=>{let f=e.target.files?.[0];if(!f)return;let r=new FileReader;r.onload=async()=>{try{let d=JSON.parse(String(r.result||"{}"));normalizeState(d);await save();renderAll()}catch{alert("Backup ungültig")}};r.readAsText(f)}
+$("importFile").onchange=e=>{let f=e.target.files?.[0];if(!f)return;let r=new FileReader;r.onload=async()=>{try{let d=JSON.parse(String(r.result||"{}"));normalizeState(d);editingStockKey=null;$("stockName").value="";$("stockAmount").value="";$("stockStatus").textContent="";await save();renderAll()}catch{alert("Backup ungültig")}};r.readAsText(f)}
 $("prodEvent").onchange=renderProduction;$("shopEvent").onchange=renderShopping;$("prodRange").onchange=renderProduction;$("prodStation").onchange=renderProduction;$("shopRange").onchange=renderShopping;$("shopSort").onchange=renderShopping;$("stationFilter").onchange=renderStations;$("stationRange").onchange=renderStations;
-function renderAll(){renderToday();renderEvents();renderProduction();renderShopping();renderRecipes();renderDishes();renderStations()}(async()=>{await load();if(!S.r.length){seedPlaceholderRecipes();await save()}renderAll()})();
-$("recipeSearch").oninput=renderRecipes;$("dishSearch").oninput=renderDishes;$("eventView").onchange=renderEvents;
+function renderAll(){prunePrepDone();renderToday();renderEvents();renderProduction();renderShopping();renderRecipes();renderDishes();renderStations()}(async()=>{await load();if(!S.r.length){seedPlaceholderRecipes();await save()}renderAll()})();
+$("recipeSearch").oninput=renderRecipes;$("dishSearch").oninput=renderDishes;$("eventView").onchange=renderEventCards;$("eventSearch").oninput=renderEventCards;
