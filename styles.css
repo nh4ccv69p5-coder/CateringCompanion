@@ -100,3 +100,25 @@ button:disabled{opacity:.55;cursor:not-allowed}
 #shoppingBudget .stationHead strong{text-align:right}
 #shoppingBudget p{margin:5px 0 0}
 .shopqty small.shopcost{text-transform:none;color:#c5ddca}
+
+#eventQuoteDialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);width:min(94vw,620px);max-height:88dvh;overflow:auto;padding:15px}
+#eventQuoteDialog::backdrop{background:#0009}
+#eventQuoteTitle{margin:.3em 0}
+#eventQuoteContext{margin:8px 0;font-weight:800;overflow-wrap:anywhere}
+#quoteTotals dl,#quoteIngredients ul{list-style:none;padding:0;margin:8px 0}
+#quoteTotals dl div,#quoteIngredients li{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:6px 0}
+#quoteTotals dd{font-weight:800;margin:0;text-align:right}
+#quoteIngredients span{overflow-wrap:anywhere}
+#quoteIngredients strong{text-align:right}
+.quote-details{margin:8px 0}
+.quote-details summary{cursor:pointer}
+#eventQuoteStatus:empty{display:none}
+
+#backupPreview[hidden],#undoBackup[hidden]{display:none}
+#backupPreview p{margin:4px 0}
+#undoBackup{margin-top:8px}
+@media(min-width:701px){.subnav{grid-template-columns:repeat(5,minmax(0,1fr))}}
+#sub-backup .card{grid-template-columns:repeat(2,minmax(0,1fr))}
+#sub-backup #backupStatus,#sub-backup #backupPreview,#sub-backup #undoBackup{grid-column:1/-1}
+@media(max-width:700px){#sub-backup .card{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:360px){header h1{font-size:clamp(17px,6.8vw,25px)}header .brand{gap:9px;min-width:0}header .logo{flex:0 0 42px}}

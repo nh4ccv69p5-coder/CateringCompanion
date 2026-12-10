@@ -12,7 +12,7 @@ function normalizeShopKey(key){
 }
 function normalizeState(next=S){
   const source=next&&typeof next==="object"?next:{};
-  S={...source,
+  const state={...source,
     r:Array.isArray(source.r)?source.r:[],d:Array.isArray(source.d)?source.d:[],
     e:Array.isArray(source.e)?source.e:[],x:Array.isArray(source.x)?source.x:[],
     shop:Array.isArray(source.shop)?source.shop:[],
@@ -20,8 +20,8 @@ function normalizeState(next=S){
     prices:CCShoppingPrices.normalizePrices(source.prices),
     prepDone:Array.isArray(source.prepDone)?[...new Set(source.prepDone.filter(k=>typeof k==="string"))]:[]
   };
-  S.e.forEach(e=>{e.ds=Array.isArray(e.ds)?[...new Set(e.ds)]:[];});
-  S.r.forEach(r=>{
+  state.e.forEach(e=>{e.ds=Array.isArray(e.ds)?[...new Set(e.ds)]:[];});
+  state.r.forEach(r=>{
     r.prep=normalizePrepSteps(r.prep);
     r.buf=Number(r.buf||0);r.waste=Number(r.waste||0);r.active=Number(r.active??r.pm??0);
     r.passive=Number(r.passive||0);r.roundBatch=!!r.roundBatch;r.u=normUnit(r.u);
@@ -31,11 +31,25 @@ function normalizeState(next=S){
       i.pack=Number(i.pack||0);i.packUnit=normUnit(i.packUnit||i.u);
     });
   });
-  S.d.forEach(d=>{d.c=Array.isArray(d.c)?d.c:[];d.c.forEach(c=>c.u=normUnit(c.u))});
-  S.shop=[...new Set(S.shop.map(normalizeShopKey).filter(Boolean))];
-  return S;
+  state.d.forEach(d=>{d.c=Array.isArray(d.c)?d.c:[];d.c.forEach(c=>c.u=normUnit(c.u))});
+  state.shop=[...new Set(state.shop.map(normalizeShopKey).filter(Boolean))];
+  return state;
 }
-async function load(){try{let d=await db(),q=d.transaction("s").objectStore("s").get("m");S=await new Promise(a=>q.onsuccess=()=>a(q.result||S))}catch{}normalizeState(S)}
+async function readSaved(key){
+  const conn=await db();
+  try{
+    return await new Promise((resolve,reject)=>{
+      const request=conn.transaction("s").objectStore("s").get(key);
+      request.onsuccess=()=>resolve(request.result);
+      request.onerror=()=>reject(request.error);
+    });
+  }finally{conn.close();}
+}
+async function load(){
+  const saved=await readSaved("m");
+  S=normalizeState(saved??S);
+  return !!saved;
+}
 
 function seedPlaceholderRecipes(){
   if(S.r.length)return;
@@ -71,7 +85,26 @@ function seedPlaceholderRecipes(){
     ]}
   ];
 }
-async function save(){let d=await db();return new Promise(a=>{let t=d.transaction("s","readwrite");t.objectStore("s").put(S,"m");t.oncomplete=a})}
+let dbWriteQueue=Promise.resolve();
+async function writeSavedNow(entries){
+  const conn=await db();
+  try{
+    await new Promise((resolve,reject)=>{
+      const tx=conn.transaction("s","readwrite");
+      tx.oncomplete=resolve;
+      tx.onerror=tx.onabort=()=>reject(tx.error||new Error("Speichern fehlgeschlagen."));
+      const store=tx.objectStore("s");
+      try{entries.forEach(([key,value])=>store.put(value,key));}
+      catch(error){tx.abort();reject(error);}
+    });
+  }finally{conn.close();}
+}
+function writeSaved(entries){
+  const operation=dbWriteQueue.then(()=>writeSavedNow(entries));
+  dbWriteQueue=operation.catch(()=>{});
+  return operation;
+}
+async function save(){if(!backupBusy)return writeSaved([["m",S]]);}
 const localISO=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`,todayISO=()=>localISO(new Date());
 function addDays(s,n){let d=new Date(s+"T12:00:00");d.setDate(d.getDate()+n);return localISO(d)}function dayLabel(s){let t=todayISO();if(s===t)return"Heute";if(s===addDays(t,1))return"Morgen";return new Date(s+"T12:00:00").toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit"})}
 let pendingRecipeImport=[];
@@ -144,7 +177,7 @@ function eventTasks(e){
     return {...z,f,pf,due:addDays(e.date,-(z.r.pd||0)),mins:pf==null?0:Math.round(pf*(z.r.active??z.r.pm??0)),passive:pf==null?0:Math.round(pf*(z.r.passive||0))};
   });
 }
-function plannedFactor(t){let f=t.f;if(f==null)return null;let mult=1+(Number(t.r.buf||0)+Number(t.r.waste||0))/100;f*=mult;if(t.r.roundBatch)f=Math.ceil(f);return f}
+function plannedFactor(t){let f=t.f;if(f==null)return null;let mult=1+(Number(t.r.buf||0)+Number(t.r.waste||0))/100;f*=mult;if(t.r.roundBatch)f=ceilStable(f);return f}
 function taskKey(e,t){return e.id+"_"+t.r.id+"_"+t.u}
 function invalidateEventTasks(eventId){S.x=S.x.filter(k=>!k.startsWith(eventId+"_"))}
 function invalidateRecipeTasks(recipeId){
@@ -152,40 +185,43 @@ function invalidateRecipeTasks(recipeId){
   S.e.filter(e=>e.ds.some(id=>dishIds.includes(id))).forEach(e=>invalidateEventTasks(e.id));
 }
 function invalidateDishTasks(dishId){S.e.filter(e=>e.ds.includes(dishId)).forEach(e=>invalidateEventTasks(e.id))}
-function roundDisplayAmount(a,u){return u==="stk"?Math.ceil(a):a}
+function ceilStable(value){
+  const near=Math.round(value);
+  return near>0&&Math.abs(value-near)<=Math.max(1,Math.abs(value))*8*Number.EPSILON?near:Math.ceil(value);
+}
+function roundDisplayAmount(a,u){return u==="stk"?ceilStable(a):a}
 function combinedBatchPlan(rawFactor,r){
   if(rawFactor==null)return null;
   let wasteFactor=1+(Number(r.waste||0)/100);
   let afterWaste=rawFactor*wasteFactor;
   let afterBuffer=afterWaste*(1+(Number(r.buf||0)/100));
-  let finalFactor=r.roundBatch?Math.ceil(afterBuffer):afterBuffer;
+  let finalFactor=r.roundBatch?ceilStable(afterBuffer):afterBuffer;
   return {rawFactor,afterWaste,afterBuffer,finalFactor};
 }
 
 function groupedTasks(events,opts={}){
-  const {stationFilter="",dueFrom="",dueTo=""}=opts;
-  let grouped={};
+  const {stationFilter="",dueFrom="",dueTo=""}=opts,grouped=new Map();
   events.forEach(e=>eventTasks(e).forEach(t=>{
-    if(t.f==null)return;
-    if(stationFilter&&station(t.r)!==stationFilter)return;
-    if(dueFrom&&t.due<dueFrom)return;
-    if(dueTo&&t.due>dueTo)return;
-    let key=station(t.r)+"|"+t.due+"|"+t.r.id+"|"+t.u;
-    if(!grouped[key])grouped[key]={st:station(t.r),due:t.due,r:t.r,u:t.u,rawTarget:0,rawFactor:0,events:[],keys:[]};
-    grouped[key].rawTarget+=t.target;
-    if(t.f!=null)grouped[key].rawFactor+=t.f;
-    grouped[key].events.push({id:e.id,n:e.n,p:e.p});
-    grouped[key].keys.push(taskKey(e,t));
+    const st=station(t.r);
+    if(t.f==null||(stationFilter&&st!==stationFilter)||(dueFrom&&t.due<dueFrom)||(dueTo&&t.due>dueTo))return;
+    // Pool demands on the same recipe basis and prep date before rounding.
+    // Keep original task keys so old checkmarks still work.
+    const key=JSON.stringify([st,t.due,t.r.id]);
+    if(!grouped.has(key))grouped.set(key,{st,due:t.due,r:t.r,targets:new Map(),rawFactor:0,events:new Map(),keys:[]});
+    const group=grouped.get(key);
+    group.targets.set(t.u,(group.targets.get(t.u)||0)+t.target);
+    group.rawFactor+=t.f;
+    group.events.set(e.id,{id:e.id,n:e.n,p:e.p});
+    group.keys.push(taskKey(e,t));
   }));
-  return Object.values(grouped).map(x=>{
-    let plan=combinedBatchPlan(x.rawFactor,x.r);
-    let production=plan?plan.finalFactor*x.r.y:x.rawTarget;
-    const productionUnit=x.r.u;
-    if(productionUnit==="stk")production=Math.ceil(production);
-    return {...x,plan,production,productionUnit,
-      active:plan?Math.round(plan.finalFactor*(x.r.active||0)):0,
-      passive:plan?Math.round(plan.finalFactor*(x.r.passive||0)):0,
-      done:x.keys.length>0&&x.keys.every(k=>S.x.includes(k))
+  return [...grouped.values()].map(({targets,events,...x})=>{
+    const plan=combinedBatchPlan(x.rawFactor,x.r),productionUnit=x.r.u;
+    const [u,rawTarget]=targets.size===1?[...targets][0]:[productionUnit,x.rawFactor*x.r.y];
+    const production=roundDisplayAmount(plan.finalFactor*x.r.y,productionUnit);
+    return {...x,u,rawTarget,events:[...events.values()],plan,production,productionUnit,
+      active:Math.round(plan.finalFactor*(x.r.active||0)),
+      passive:Math.round(plan.finalFactor*(x.r.passive||0)),
+      done:x.keys.every(k=>S.x.includes(k))
     };
   });
 }
@@ -553,6 +589,76 @@ $("eventPrintGo").onclick=()=>{
   window.print();
 };
 
+let quoteEventId=null;
+const quoteFields=[
+  {id:"quoteHours",key:"hours",currency:false},
+  {id:"quoteRate",key:"rateCents",currency:true},
+  {id:"quoteFixed",key:"fixedCents",currency:true},
+  {id:"quoteMarkup",key:"markup",currency:false}
+];
+function readQuote(){
+  const input={};
+  let valid=true;
+  for(const field of quoteFields){
+    const raw=$(field.id).value.trim();
+    const parsed=raw?decimal(raw,2):null;
+    if(raw&&!Number.isFinite(parsed))valid=false;
+    input[field.key]=parsed===null?null:field.currency?Math.round(parsed*100):parsed;
+  }
+  const normalized=CCEventQuote.normalizeInputs(input);
+  if(quoteFields.some(field=>input[field.key]!==normalized[field.key]))valid=false;
+  return {input:normalized,valid};
+}
+function refreshQuote(){
+  const event=S.e.find(e=>e.id===quoteEventId);
+  if(!event)return;
+  const {input,valid}=readQuote();
+  const result=CCEventQuote.calculate({ingredients:purchaseRows([event]),prices:S.prices,pax:Number(event.p),
+    inputs:input,planWarning:eventWarnings(event).length>0});
+  const display=value=>value===null?"Offen":esc(moneyText(value));
+  const parts=[
+    [result.rows.some(row=>row.cents===null)?"Bekannter Zutatenverbrauch":"Zutatenverbrauch",result.ingredientsCents],["Arbeitszeit",result.laborCents],["Pauschalen",result.fixedCents],
+    [result.complete&&valid?"Selbstkosten gesamt":"Bekannte Teilsumme",result.totalCents]
+  ];
+  if(result.complete&&valid){
+    parts.push(["Selbstkosten pro Pax",result.costPerPax]);
+    if(result.offerPerPax!==null)parts.push(["Vorschlag pro Pax (aufgerundet)",result.offerPerPax],["Angebotssumme",result.offerTotalCents]);
+  }
+  $("quoteTotals").innerHTML=
+    `<dl>${parts.map(([label,amount])=>`<div><dt>${esc(label)}</dt><dd>${display(amount)}</dd></div>`).join("")}</dl>`+
+    (valid&&result.missing.length?`<p class="warn">${result.missing.map(esc).join(" · ")}. Noch kein vollständiger Preis pro Gast.</p>`:"")+
+    (!valid?'<p class="err">Nur positive Werte oder 0 mit höchstens zwei Nachkommastellen eingeben.</p>':"");
+  $("eventQuoteSave").disabled=!valid;
+  $("quoteIngredients").innerHTML=result.rows.length?`<ul>${result.rows.map(row=>`<li><span>${esc(row.name)} · ${esc(stockFmt(row.a))} ${esc(row.u)}</span>
+    <strong>${row.cents===null?"Preis fehlt":display(row.cents)}</strong></li>`).join("")}</ul>`:"<p class=help>Keine berechenbaren Zutaten.</p>";
+}
+function openEventQuote(id){
+  const event=S.e.find(e=>e.id===id);
+  if(!event)return;
+  quoteEventId=id;
+  const data=CCEventQuote.normalizeInputs(event.quote);
+  for(const field of quoteFields){
+    const value=data[field.key];
+    $(field.id).value=value===null?"":String(field.currency?value/100:value).replace(".",",");
+  }
+  $("eventQuoteContext").textContent=`${event.n} · ${event.p} Pax`;
+  $("eventQuoteStatus").textContent="";
+  refreshQuote();
+  $("eventQuoteDialog").showModal();
+}
+quoteFields.forEach(field=>$(field.id).oninput=()=>{
+  $("eventQuoteStatus").textContent="";
+  refreshQuote();
+});
+$("eventQuoteClose").onclick=()=>$("eventQuoteDialog").close();
+$("eventQuoteSave").onclick=async()=>{
+  const {input,valid}=readQuote(),id=quoteEventId,event=S.e.find(e=>e.id===id);
+  if(!valid||!event)return;
+  event.quote=input;
+  await save();
+  if(id===quoteEventId&&$("eventQuoteDialog").open)$("eventQuoteStatus").textContent="Kalkulation gespeichert.";
+};
+
 let briefEventId=null;
 function refreshEventBrief(){
   const event=S.e.find(e=>e.id===briefEventId);
@@ -604,10 +710,10 @@ function renderEvents(){
 function renderEventCards(){
   const view=$("eventView").value,t=todayISO(),query=$("eventSearch").value.trim();
   const eventList=S.e.filter(e=>(view==="all"||(view==="upcoming"?e.date>=t:e.date<t))&&CCEventBrief.matches(e,query));
-  $("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eprint data-id="${esc(e.id)}">Prep-Zettel</button><button class=ebrief data-id="${esc(e.id)}">Briefing</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div>
+  $("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eprint data-id="${esc(e.id)}">Prep-Zettel</button><button class=ebrief data-id="${esc(e.id)}">Briefing</button><button class=equote data-id="${esc(e.id)}">Kalkulation</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div>
 ${eventWarnings(e).length?`<p class="warn event-check-tag">Event-Check: ${eventWarnings(e).length} offene Hinweise</p>`:""}
 ${e.planChange?`<details class="event-changes"><summary>Letzte Mengenänderung</summary>${renderPlanDiff(e.planChange,"Vorher → nachher")}</details>`:""}
-</div>`).join("") :`<div class=card>${query?"Keine passenden Events. Prüfe Suche und Eventanzeige.":"Keine Events in dieser Ansicht."}</div>`;$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eprint").forEach(b=>b.onclick=()=>openEventPrint(b.dataset.id));$$(".ebrief").forEach(b=>b.onclick=()=>openEventBrief(b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
+</div>`).join("") :`<div class=card>${query?"Keine passenden Events. Prüfe Suche und Eventanzeige.":"Keine Events in dieser Ansicht."}</div>`;$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eprint").forEach(b=>b.onclick=()=>openEventPrint(b.dataset.id));$$(".ebrief").forEach(b=>b.onclick=()=>openEventBrief(b.dataset.id));$$(".equote").forEach(b=>b.onclick=()=>openEventQuote(b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
 let legacyEventService="";
 function fillEventService(value){
   const raw=typeof value==="string"?value:"";
@@ -870,7 +976,7 @@ async function delRecipe(id){
   if(confirm(`Rezept „${r.n}“ löschen?`)){S.r=S.r.filter(x=>x.id!==id);await save();renderAll()}
 }
 
-function renderDishes(){let dq=($("dishSearch")?.value||"").toLowerCase();$("dishComponents").innerHTML=S.r.length?S.r.map(r=>`<div class=componentRow><input class=cc type=checkbox value="${r.id}"><div><b>${esc(r.n)}</b><div class=help>${station(r)}</div></div><input class=cq type=number step=.001 placeholder="0,18"><select class=cu><option value=kg>kg</option><option value=l>Liter</option><option value=stk>Stück</option></select></div>`).join(""):"<div class=warn>Erst ein Rezept anlegen.</div>";$("dishCards").innerHTML=S.d.filter(d=>!dq||d.n.toLowerCase().includes(dq)).length?S.d.filter(d=>!dq||d.n.toLowerCase().includes(dq)).map(d=>`<div class=mini><div class=row><b>${esc(d.n)}</b><span class=badge>${d.c.length} Komponenten</span></div><div class=toolbar><button class=dedit data-id="${d.id}">Bearbeiten</button><button class=ddup data-id="${d.id}">Duplizieren</button><button class="ddel danger" data-id="${d.id}">Löschen</button></div></div>`).join(""):"Noch keine Gerichte.";$$(".dedit").forEach(b=>b.onclick=()=>startDish(b.dataset.id));$$(".ddup").forEach(b=>b.onclick=()=>dupDish(b.dataset.id));$$(".ddel").forEach(b=>b.onclick=()=>delDish(b.dataset.id))}
+function renderDishes(){let dq=($("dishSearch")?.value||"").toLowerCase();$("dishComponents").innerHTML=S.r.length?S.r.map(r=>`<div class=componentRow><input class=cc type=checkbox value="${r.id}"><div><b>${esc(r.n)}</b><div class=help>${station(r)}</div></div><input class=cq type=number step=.001 placeholder="0,18"><select class=cu><option value=kg>kg</option><option value=l>Liter</option><option value=stk>Stück</option><option value=pax>Pax</option></select></div>`).join(""):"<div class=warn>Erst ein Rezept anlegen.</div>";$("dishCards").innerHTML=S.d.filter(d=>!dq||d.n.toLowerCase().includes(dq)).length?S.d.filter(d=>!dq||d.n.toLowerCase().includes(dq)).map(d=>`<div class=mini><div class=row><b>${esc(d.n)}</b><span class=badge>${d.c.length} Komponenten</span></div><div class=toolbar><button class=dedit data-id="${d.id}">Bearbeiten</button><button class=ddup data-id="${d.id}">Duplizieren</button><button class="ddel danger" data-id="${d.id}">Löschen</button></div></div>`).join(""):"Noch keine Gerichte.";$$(".dedit").forEach(b=>b.onclick=()=>startDish(b.dataset.id));$$(".ddup").forEach(b=>b.onclick=()=>dupDish(b.dataset.id));$$(".ddel").forEach(b=>b.onclick=()=>delDish(b.dataset.id))}
 function startDish(id){let d=S.d.find(x=>x.id===id);if(!d)return;editD=id;let count=S.e.filter(e=>e.date>=todayISO()&&e.ds.includes(id)).length;if(count)alert(`Hinweis: Dieses Gericht wird in ${count} kommende(n) Event(s) verwendet. Produktion und Einkauf werden nach dem Speichern neu berechnet.`);$("dn").value=d.n;$$(".componentRow").forEach(r=>{let id=r.querySelector(".cc").value,c=d.c.find(x=>x.id===id);r.querySelector(".cc").checked=!!c;r.querySelector(".cq").value=c?c.q:"";if(c)r.querySelector(".cu").value=c.u});$("dishTitle").textContent="Gericht bearbeiten";$("dishBannerText").textContent="Bearbeitungsmodus: "+d.n;$("dishBanner").classList.add("on");$("saveDish").textContent="Änderungen speichern";sub("dishes")}
 function cancelDish(){editD=null;$("dn").value="";$$(".componentRow").forEach(r=>{r.querySelector(".cc").checked=false;r.querySelector(".cq").value="";r.querySelector(".cu").value="kg"});$("dishTitle").textContent="Gericht bauen";$("dishBanner").classList.remove("on");$("saveDish").textContent="Gericht speichern"}$("cancelDish").onclick=cancelDish;
 $("saveDish").onclick=async()=>{let n=$("dn").value.trim(),c=[];$$(".componentRow").forEach(r=>{let b=r.querySelector(".cc"),q=+r.querySelector(".cq").value,u=r.querySelector(".cu").value;if(b.checked&&q>0)c.push({id:b.value,q,u})});if(!n||!c.length)return $("dishStatus").innerHTML="<div class=err>Name und Komponente fehlen.</div>";if(editD){let i=S.d.findIndex(x=>x.id===editD);S.d[i]={...S.d[i],n,c};invalidateDishTasks(S.d[i].id)}else S.d.push({id:uid(),n,c});cancelDish();await save();renderAll()};
@@ -979,41 +1085,76 @@ function renderFunctionReview(o){
   }).join(""):'<div class=warn>Kein Menü erkannt. Du kannst das Event trotzdem anlegen und Gerichte später ergänzen.</div>';
   $("functionResult").innerHTML=`<div class=ok>Analyse fertig: ${o.d.length} Menüposition(en) gefunden. Bitte kurz prüfen.</div>`;
 }
-async function extractFunctionFile(file){
+async function extractFunctionFile(file,report){
   if(file.type.startsWith("text/")||/\.(txt|csv)$/i.test(file.name))return await file.text();
   if(file.type.startsWith("image/")){
     if(typeof Tesseract==="undefined")throw new Error("OCR konnte nicht geladen werden.");
-    $("functionFileStatus").textContent="Bild wird erkannt …";
-    let r=await Tesseract.recognize(file,"deu+eng",{logger:m=>{if(m.status==="recognizing text")$("functionFileStatus").textContent=`Bild wird erkannt … ${Math.round((m.progress||0)*100)} %`}});
-    return r?.data?.text||"";
+    report("Bild wird erkannt …");
+    let worker,timer,finished=false,rejectWorker;
+    const failure=new Promise((_,reject)=>{rejectWorker=reject;});
+    const deadline=new Promise((_,reject)=>{
+      timer=setTimeout(()=>reject(new Error("Die Bilderkennung hat nicht geantwortet. Bitte Verbindung prüfen oder den Text manuell einfügen.")),45000);
+    });
+    try{
+      const boot=Tesseract.createWorker("deu+eng",1,{
+        logger:m=>{if(m.status==="recognizing text")report(`Bild wird erkannt … ${Math.round((m.progress||0)*100)} %`);},
+        errorHandler:error=>rejectWorker(new Error(String(error?.message||error||"Bilderkennung fehlgeschlagen.")))
+      });
+      boot.then(created=>{if(finished)created.terminate().catch(()=>{});},()=>{});
+      worker=await Promise.race([boot,failure,deadline]);
+      const result=await Promise.race([worker.recognize(file),failure,deadline]);
+      return result?.data?.text||"";
+    }finally{
+      finished=true;clearTimeout(timer);
+      if(worker)worker.terminate().catch(()=>{});
+    }
   }
   if(file.type==="application/pdf"||/\.pdf$/i.test(file.name)){
-    $("functionFileStatus").textContent="PDF wird gelesen …";
+    report("PDF wird gelesen …");
     const pdfjs=await import("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs");
     pdfjs.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs";
     let pdf=await pdfjs.getDocument({data:await file.arrayBuffer()}).promise,text="";
-    for(let p=1;p<=pdf.numPages;p++){
-      let page=await pdf.getPage(p),content=await page.getTextContent();
-      text+=content.items.map(i=>i.str).join(" ")+"\n";
-      $("functionFileStatus").textContent=`PDF wird gelesen … ${p}/${pdf.numPages}`;
-    }
+    try{
+      for(let p=1;p<=pdf.numPages;p++){
+        const page=await pdf.getPage(p),content=await page.getTextContent();
+        text+=CCPdfText.lines(content.items)+"\n";
+        report(`PDF wird gelesen … ${p}/${pdf.numPages}`);
+      }
+    }finally{await pdf.destroy();}
+    if(!text.trim())throw new Error("Kein Text im PDF gefunden. Bei einem Scan die Seite als Bild importieren.");
     return text;
   }
   throw new Error("Dateiformat wird noch nicht unterstützt.");
 }
+let functionImportGeneration=0;
 $("functionFile").onchange=async e=>{
-  let f=e.target.files?.[0];if(!f)return;
-  $("functionFileStatus").textContent=`${f.name} · ${Math.round(f.size/1024)} KB`;
+  const file=e.target.files?.[0];
+  if(!file)return;
+  const generation=++functionImportGeneration;
+  $("functionReview").style.display="none";$("functionResult").textContent="";$("functionText").value="";
+  const report=message=>{if(generation===functionImportGeneration)$("functionFileStatus").textContent=message;};
+  report(`${file.name} · ${Math.round(file.size/1024)} KB`);
   try{
-    let text=await extractFunctionFile(f);
+    const text=await extractFunctionFile(file,report);
+    if(generation!==functionImportGeneration)return;
+    if(!text.trim())throw new Error("Kein Text gefunden. Bitte die Datei prüfen oder den Text manuell einfügen.");
     $("functionText").value=text;
-    $("functionFileStatus").textContent=`✓ ${f.name} gelesen`;
+    report(`✓ ${file.name} gelesen`);
     renderFunctionReview(parseFunction(text));
   }catch(err){
-    $("functionFileStatus").innerHTML=`<span class=err>${esc(err.message||String(err))}</span>`;
+    if(generation===functionImportGeneration)$("functionFileStatus").innerHTML=`<span class=err>${esc(err.message||String(err))}</span>`;
   }
 };
-$("parseFunction").onclick=()=>renderFunctionReview(parseFunction($("functionText").value));
+$("functionText").oninput=()=>{
+  ++functionImportGeneration;
+  $("functionFileStatus").textContent="";
+  $("functionReview").style.display="none";$("functionResult").textContent="";
+};
+$("parseFunction").onclick=()=>{
+  ++functionImportGeneration;
+  $("functionFileStatus").textContent="";
+  renderFunctionReview(parseFunction($("functionText").value));
+};
 $("createFunctionEvent").onclick=async()=>{
   let n=$("frName").value.trim(),date=$("frDate").value,p=+$("frPax").value;
   if(!validPax(p)){$("functionCreateStatus").innerHTML=`<div class=err>${paxError}</div>`;return}
@@ -1034,7 +1175,80 @@ $("createFunctionEvent").onclick=async()=>{
   nav("events");
 };
 $("exportBtn").onclick=()=>{let b=new Blob([JSON.stringify(S,null,2)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="CateringCompanion_Backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
-$("importFile").onchange=e=>{let f=e.target.files?.[0];if(!f)return;let r=new FileReader;r.onload=async()=>{try{let d=JSON.parse(String(r.result||"{}"));normalizeState(d);resetPriceForm();editingStockKey=null;$("stockName").value="";$("stockAmount").value="";$("stockStatus").textContent="";await save();renderAll()}catch{alert("Backup ungültig")}};r.readAsText(f)}
+let pendingBackup=null,backupGeneration=0,backupBusy=false;
+function closeBackupPreview(){
+  pendingBackup=null;$("backupPreview").hidden=true;$("importFile").value="";
+}
+function backupStatus(message,failed=false){
+  const p=document.createElement("p");p.className=failed?"err":"ok";p.textContent=message;
+  $("backupStatus").replaceChildren(p);
+}
+function stageBackup(data,label){
+  const message=CCBackupCheck.validate(data);
+  if(message){backupStatus(message+" Deine Daten wurden nicht geändert.",true);return;}
+  pendingBackup=normalizeState(data);
+  const count=(length,one,many)=>`${length} ${length===1?one:many}`;
+  $("backupSummary").textContent=`${label}: ${count(data.r.length,"Rezept","Rezepte")}, ${count(data.d.length,"Gericht","Gerichte")}, ${count(data.e.length,"Event","Events")}.`;
+  $("backupStatus").replaceChildren();
+  $("backupPreview").hidden=false;
+}
+$("importFile").onchange=async e=>{
+  if(backupBusy)return;
+  const file=e.target.files?.[0],generation=++backupGeneration;
+  closeBackupPreview();
+  if(!file)return;
+  try{
+    const text=await file.text();
+    if(generation!==backupGeneration)return;
+    stageBackup(JSON.parse(text),file.name);
+  }catch{
+    if(generation===backupGeneration)backupStatus("Das Backup konnte nicht gelesen werden. Deine Daten wurden nicht geändert.",true);
+  }
+};
+$("cancelBackup").onclick=()=>{
+  if(backupBusy)return;
+  ++backupGeneration;closeBackupPreview();backupStatus("Abgebrochen. Deine Daten wurden nicht geändert.");
+};
+$("applyBackup").onclick=async()=>{
+  if(!pendingBackup||backupBusy)return;
+  const replacement=pendingBackup,previous=S;
+  backupBusy=true;$("nav").inert=true;$("applyBackup").disabled=true;$("cancelBackup").disabled=true;$("importFile").disabled=true;
+  try{
+    await writeSaved([["m",replacement],["before-restore",previous]]);
+  }catch{
+    backupStatus("Das Backup konnte nicht gespeichert werden. Deine Daten wurden nicht geändert.",true);
+    return;
+  }finally{
+    backupBusy=false;$("nav").inert=false;$("applyBackup").disabled=false;$("cancelBackup").disabled=false;$("importFile").disabled=false;
+  }
+  S=replacement;
+  closeBackupPreview();cancelEvent();cancelRecipe();cancelDish();resetPriceForm();
+  editingStockKey=null;$("stockName").value="";$("stockAmount").value="";$("stockStatus").textContent="";
+  $("eventSearch").value="";$("eventView").value="upcoming";
+  $("prodEvent").value="";$("shopEvent").value="";
+  $("undoBackup").hidden=false;
+  renderAll();backupStatus("Backup übernommen.");
+};
+$("undoBackup").onclick=async()=>{
+  if(backupBusy)return;
+  const generation=++backupGeneration;
+  closeBackupPreview();
+  try{
+    const previous=await readSaved("before-restore");
+    if(generation!==backupGeneration)return;
+    if(previous)stageBackup(previous,"Vorheriger Stand");
+    else backupStatus("Kein älterer Stand auf diesem Gerät vorhanden.",true);
+  }catch{
+    if(generation===backupGeneration)backupStatus("Der vorherige Stand konnte nicht gelesen werden.",true);
+  }
+};
 $("prodEvent").onchange=renderProduction;$("shopEvent").onchange=renderShopping;$("prodRange").onchange=renderProduction;$("prodStation").onchange=renderProduction;$("shopRange").onchange=renderShopping;$("shopSort").onchange=renderShopping;$("stationFilter").onchange=renderStations;$("stationRange").onchange=renderStations;
-function renderAll(){prunePrepDone();renderToday();renderEvents();renderProduction();renderShopping();renderRecipes();renderDishes();renderStations()}(async()=>{await load();if(!S.r.length){seedPlaceholderRecipes();await save()}renderAll()})();
+function renderAll(){prunePrepDone();renderToday();renderEvents();renderProduction();renderShopping();renderRecipes();renderDishes();renderStations()}(async()=>{
+  try{
+    const restored=await load();
+    if(!restored){seedPlaceholderRecipes();await save();}
+    $("undoBackup").hidden=!await readSaved("before-restore");
+  }catch{backupStatus("Der Gerätespeicher ist nicht verfügbar. Änderungen werden möglicherweise nicht gespeichert.",true);}
+  renderAll();
+})();
 $("recipeSearch").oninput=renderRecipes;$("dishSearch").oninput=renderDishes;$("eventView").onchange=renderEventCards;$("eventSearch").oninput=renderEventCards;
