@@ -86,3 +86,17 @@ die App die Summe als unvollständig. Der aktivierte Vorratsabzug wird vorher
 angewendet; abgehakte Zeilen bleiben im Budget. Preise werden lokal gespeichert
 und die berechenbaren Kosten stehen auch in der exportierten CSV.
 Mobiler Ablauf: `node tests/shopping-prices.browser.cjs`.
+
+## Angebotskalkulation (V12.0)
+
+**Kalkulation** auf einer Eventkarte rechnet die eingeplanten Zutaten zum
+anteiligen hinterlegten Preis. Sie zählt auch verbrauchten Vorrat, aber keine
+unverbrauchten Gebindereste. Die Einkaufsliste bleibt davon getrennt.
+
+Arbeitsstunden, Stundenkosten und Pauschalen je Event eingeben und speichern.
+Ohne Arbeitsaufwand oder Pauschalen einen ausdrücklichen Nullwert eingeben.
+Solange Werte fehlen, wird nur die bekannte Teilsumme gezeigt. Optionaler
+Aufschlag auf die Selbstkosten ergibt einen auf den Cent aufgerundeten
+Angebotspreis pro Gast; die Angebotssumme entspricht diesem Preis mal Pax.
+Keine Steuerberechnung, kein Versand.
+Mobiler Ablauf: `node tests/event-quote.browser.cjs`.

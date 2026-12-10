@@ -1,5 +1,5 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V11.9</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
-<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V11.9</span></header>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V12.0</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
+<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V12.0</span></header>
 <nav id="nav"><button class="on" data-p="today">Heute</button><button data-p="events">Events</button><button data-p="production">Produktion</button><button data-p="shopping">Einkauf</button><button data-p="more">Mehr</button></nav>
 
 <section id="today" class="page on"><div class="hero"><small>PRODUKTIONSCOCKPIT</small><h2 id="todayTitle">Heute</h2><p>Was wirklich ansteht – nach Posten sortiert.</p><div id="stats" class="stats"></div></div>
@@ -114,6 +114,22 @@
   </div>
 </div>
 </section>
+<dialog id="eventQuoteDialog" aria-labelledby="eventQuoteTitle">
+ <div class="row"><h2 id="eventQuoteTitle">Angebotskalkulation</h2><button id="eventQuoteClose" type="button" class="small">Schließen</button></div>
+ <p id="eventQuoteContext"></p>
+ <p class="hint">Zutatenverbrauch inkl. Vorrat, ohne Gebindereste. Keine Steuerberechnung und kein Versand.</p>
+ <div class="g2">
+  <label>Arbeitszeit gesamt (Std.)<input id="quoteHours" inputmode="decimal" placeholder="z. B. 2,5"></label>
+  <label>Stundenkosten (€)<input id="quoteRate" inputmode="decimal" placeholder="z. B. 18,00"></label>
+  <label>Pauschalen (€)<input id="quoteFixed" inputmode="decimal" placeholder="z. B. 10,00"></label>
+  <label>Aufschlag (%, optional)<input id="quoteMarkup" inputmode="decimal" placeholder="z. B. 25"></label>
+ </div>
+ <p class="hint">Ohne Arbeitszeit oder Pauschalen jeweils 0 eintragen. Der Aufschlag wird auf die Selbstkosten gerechnet.</p>
+ <div id="quoteTotals"></div>
+ <details class="quote-details"><summary>Zutaten und Preise prüfen</summary><div id="quoteIngredients"></div></details>
+ <button id="eventQuoteSave" type="button" class="primary">Kalkulation speichern</button>
+ <p id="eventQuoteStatus" aria-live="polite"></p>
+</dialog>
 <dialog id="eventBriefDialog" aria-labelledby="eventBriefTitle">
  <div class="row"><h2 id="eventBriefTitle">Event-Briefing</h2><button id="eventBriefClose" type="button" class="small">Schließen</button></div>
  <p class="hint">Kontaktdaten und interne Importnotizen werden nicht übernommen. Es wird nichts verschickt.</p>
@@ -129,4 +145,4 @@
   <button id="eventPrintGo" class="primary" type="button">Drucken / als PDF speichern</button>
 </dialog>
 </div><article id="eventPrintSheet" hidden></article>
-<script src="shopping-core.js"></script><script src="plan-delta.js"></script><script src="print-sheet.js"></script><script src="recipe-import.js"></script><script src="shopping-csv.js"></script><script src="event-brief.js"></script><script src="shopping-prices.js"></script><script src="app.js"></script><script src="v11.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script></body></html>
+<script src="shopping-core.js"></script><script src="plan-delta.js"></script><script src="print-sheet.js"></script><script src="recipe-import.js"></script><script src="shopping-csv.js"></script><script src="event-brief.js"></script><script src="shopping-prices.js"></script><script src="event-quote.js"></script><script src="app.js"></script><script src="v11.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script></body></html>

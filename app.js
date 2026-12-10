@@ -553,6 +553,76 @@ $("eventPrintGo").onclick=()=>{
   window.print();
 };
 
+let quoteEventId=null;
+const quoteFields=[
+  {id:"quoteHours",key:"hours",currency:false},
+  {id:"quoteRate",key:"rateCents",currency:true},
+  {id:"quoteFixed",key:"fixedCents",currency:true},
+  {id:"quoteMarkup",key:"markup",currency:false}
+];
+function readQuote(){
+  const input={};
+  let valid=true;
+  for(const field of quoteFields){
+    const raw=$(field.id).value.trim();
+    const parsed=raw?decimal(raw,2):null;
+    if(raw&&!Number.isFinite(parsed))valid=false;
+    input[field.key]=parsed===null?null:field.currency?Math.round(parsed*100):parsed;
+  }
+  const normalized=CCEventQuote.normalizeInputs(input);
+  if(quoteFields.some(field=>input[field.key]!==normalized[field.key]))valid=false;
+  return {input:normalized,valid};
+}
+function refreshQuote(){
+  const event=S.e.find(e=>e.id===quoteEventId);
+  if(!event)return;
+  const {input,valid}=readQuote();
+  const result=CCEventQuote.calculate({ingredients:purchaseRows([event]),prices:S.prices,pax:Number(event.p),
+    inputs:input,planWarning:eventWarnings(event).length>0});
+  const display=value=>value===null?"Offen":esc(moneyText(value));
+  const parts=[
+    [result.rows.some(row=>row.cents===null)?"Bekannter Zutatenverbrauch":"Zutatenverbrauch",result.ingredientsCents],["Arbeitszeit",result.laborCents],["Pauschalen",result.fixedCents],
+    [result.complete&&valid?"Selbstkosten gesamt":"Bekannte Teilsumme",result.totalCents]
+  ];
+  if(result.complete&&valid){
+    parts.push(["Selbstkosten pro Pax",result.costPerPax]);
+    if(result.offerPerPax!==null)parts.push(["Vorschlag pro Pax (aufgerundet)",result.offerPerPax],["Angebotssumme",result.offerTotalCents]);
+  }
+  $("quoteTotals").innerHTML=
+    `<dl>${parts.map(([label,amount])=>`<div><dt>${esc(label)}</dt><dd>${display(amount)}</dd></div>`).join("")}</dl>`+
+    (valid&&result.missing.length?`<p class="warn">${result.missing.map(esc).join(" · ")}. Noch kein vollständiger Preis pro Gast.</p>`:"")+
+    (!valid?'<p class="err">Nur positive Werte oder 0 mit höchstens zwei Nachkommastellen eingeben.</p>':"");
+  $("eventQuoteSave").disabled=!valid;
+  $("quoteIngredients").innerHTML=result.rows.length?`<ul>${result.rows.map(row=>`<li><span>${esc(row.name)} · ${esc(stockFmt(row.a))} ${esc(row.u)}</span>
+    <strong>${row.cents===null?"Preis fehlt":display(row.cents)}</strong></li>`).join("")}</ul>`:"<p class=help>Keine berechenbaren Zutaten.</p>";
+}
+function openEventQuote(id){
+  const event=S.e.find(e=>e.id===id);
+  if(!event)return;
+  quoteEventId=id;
+  const data=CCEventQuote.normalizeInputs(event.quote);
+  for(const field of quoteFields){
+    const value=data[field.key];
+    $(field.id).value=value===null?"":String(field.currency?value/100:value).replace(".",",");
+  }
+  $("eventQuoteContext").textContent=`${event.n} · ${event.p} Pax`;
+  $("eventQuoteStatus").textContent="";
+  refreshQuote();
+  $("eventQuoteDialog").showModal();
+}
+quoteFields.forEach(field=>$(field.id).oninput=()=>{
+  $("eventQuoteStatus").textContent="";
+  refreshQuote();
+});
+$("eventQuoteClose").onclick=()=>$("eventQuoteDialog").close();
+$("eventQuoteSave").onclick=async()=>{
+  const {input,valid}=readQuote(),id=quoteEventId,event=S.e.find(e=>e.id===id);
+  if(!valid||!event)return;
+  event.quote=input;
+  await save();
+  if(id===quoteEventId&&$("eventQuoteDialog").open)$("eventQuoteStatus").textContent="Kalkulation gespeichert.";
+};
+
 let briefEventId=null;
 function refreshEventBrief(){
   const event=S.e.find(e=>e.id===briefEventId);
@@ -604,10 +674,10 @@ function renderEvents(){
 function renderEventCards(){
   const view=$("eventView").value,t=todayISO(),query=$("eventSearch").value.trim();
   const eventList=S.e.filter(e=>(view==="all"||(view==="upcoming"?e.date>=t:e.date<t))&&CCEventBrief.matches(e,query));
-  $("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eprint data-id="${esc(e.id)}">Prep-Zettel</button><button class=ebrief data-id="${esc(e.id)}">Briefing</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div>
+  $("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eprint data-id="${esc(e.id)}">Prep-Zettel</button><button class=ebrief data-id="${esc(e.id)}">Briefing</button><button class=equote data-id="${esc(e.id)}">Kalkulation</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div>
 ${eventWarnings(e).length?`<p class="warn event-check-tag">Event-Check: ${eventWarnings(e).length} offene Hinweise</p>`:""}
 ${e.planChange?`<details class="event-changes"><summary>Letzte Mengenänderung</summary>${renderPlanDiff(e.planChange,"Vorher → nachher")}</details>`:""}
-</div>`).join("") :`<div class=card>${query?"Keine passenden Events. Prüfe Suche und Eventanzeige.":"Keine Events in dieser Ansicht."}</div>`;$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eprint").forEach(b=>b.onclick=()=>openEventPrint(b.dataset.id));$$(".ebrief").forEach(b=>b.onclick=()=>openEventBrief(b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
+</div>`).join("") :`<div class=card>${query?"Keine passenden Events. Prüfe Suche und Eventanzeige.":"Keine Events in dieser Ansicht."}</div>`;$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eprint").forEach(b=>b.onclick=()=>openEventPrint(b.dataset.id));$$(".ebrief").forEach(b=>b.onclick=()=>openEventBrief(b.dataset.id));$$(".equote").forEach(b=>b.onclick=()=>openEventQuote(b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
 let legacyEventService="";
 function fillEventService(value){
   const raw=typeof value==="string"?value:"";
