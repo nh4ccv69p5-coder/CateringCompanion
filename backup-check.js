@@ -1,8 +1,8 @@
 (function(root,factory){
-  const api=factory();
+  const api=factory(typeof module!=="undefined"&&module.exports?require("./offer-snapshot.js"):root.CCOfferSnapshot);
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.CCBackupCheck=api;
-})(typeof globalThis!=="undefined"?globalThis:this,function(){
+})(typeof globalThis!=="undefined"?globalThis:this,function(offers){
   const record=value=>!!value&&typeof value==="object"&&!Array.isArray(value);
   const text=value=>typeof value==="string"&&!!value.trim();
   const number=value=>(typeof value==="number"||(typeof value==="string"&&!!value.trim()))&&Number.isFinite(Number(value));
@@ -32,6 +32,8 @@
     for(const e of state.e){
       if(!day(e.date)||!number(e.p)||!Array.isArray(e.ds)||e.ds.some(id=>!text(id))||
         (e.meta!=null&&!record(e.meta)))return "Mindestens ein Event enthält ein ungültiges Datum, eine Gästezahl oder Gerichtsdaten.";
+      if(e.offers!=null&&(!Array.isArray(e.offers)||e.offers.some(offer=>!offers.clean(offer))||
+        new Set(e.offers.map(offer=>offer.version)).size!==e.offers.length))return "Mindestens ein Angebotsstand im Backup ist ungültig oder doppelt.";
     }
     for(const key of ["x","shop","prepDone","stock","prices"]){
       if(state[key]!=null&&!Array.isArray(state[key]))return "Zusatzdaten im Backup sind ungültig.";

@@ -609,12 +609,23 @@ function readQuote(){
   if(quoteFields.some(field=>input[field.key]!==normalized[field.key]))valid=false;
   return {input:normalized,valid};
 }
+function calculateQuote(event,input){
+  return CCEventQuote.calculate({ingredients:purchaseRows([event]),prices:S.prices,pax:Number(event.p),
+    inputs:input,planWarning:eventWarnings(event).length>0});
+}
+function captureOffer(event,result){
+  const menu=event.ds.map(id=>S.d.find(d=>d.id===id)?.n).filter(Boolean);
+  return CCOfferSnapshot.create({history:event.offers,title:event.n,date:event.date,savedOn:todayISO(),
+    pax:Number(event.p),menu,note:$("offerNote").value,calculation:result});
+}
 function refreshQuote(){
   const event=S.e.find(e=>e.id===quoteEventId);
   if(!event)return;
   const {input,valid}=readQuote();
-  const result=CCEventQuote.calculate({ingredients:purchaseRows([event]),prices:S.prices,pax:Number(event.p),
-    inputs:input,planWarning:eventWarnings(event).length>0});
+  const result=calculateQuote(event,input);
+  const canSaveOffer=valid&&!!captureOffer(event,result);
+  $("offerSave").disabled=offerBusy||!canSaveOffer;
+  $("offerSaveHint").hidden=canSaveOffer;
   const display=value=>value===null?"Offen":esc(moneyText(value));
   const parts=[
     [result.rows.some(row=>row.cents===null)?"Bekannter Zutatenverbrauch":"Zutatenverbrauch",result.ingredientsCents],["Arbeitszeit",result.laborCents],["Pauschalen",result.fixedCents],
@@ -628,7 +639,7 @@ function refreshQuote(){
     `<dl>${parts.map(([label,amount])=>`<div><dt>${esc(label)}</dt><dd>${display(amount)}</dd></div>`).join("")}</dl>`+
     (valid&&result.missing.length?`<p class="warn">${result.missing.map(esc).join(" · ")}. Noch kein vollständiger Preis pro Gast.</p>`:"")+
     (!valid?'<p class="err">Nur positive Werte oder 0 mit höchstens zwei Nachkommastellen eingeben.</p>':"");
-  $("eventQuoteSave").disabled=!valid;
+  $("eventQuoteSave").disabled=offerBusy||!valid;
   $("quoteIngredients").innerHTML=result.rows.length?`<ul>${result.rows.map(row=>`<li><span>${esc(row.name)} · ${esc(stockFmt(row.a))} ${esc(row.u)}</span>
     <strong>${row.cents===null?"Preis fehlt":display(row.cents)}</strong></li>`).join("")}</ul>`:"<p class=help>Keine berechenbaren Zutaten.</p>";
 }
@@ -643,6 +654,10 @@ function openEventQuote(id){
   }
   $("eventQuoteContext").textContent=`${event.n} · ${event.p} Pax`;
   $("eventQuoteStatus").textContent="";
+  $("offerNote").value="";
+  $("offerStatus").textContent="";
+  clearOfferPreview();
+  renderOfferHistory(event);
   refreshQuote();
   $("eventQuoteDialog").showModal();
 }
@@ -657,6 +672,79 @@ $("eventQuoteSave").onclick=async()=>{
   event.quote=input;
   await save();
   if(id===quoteEventId&&$("eventQuoteDialog").open)$("eventQuoteStatus").textContent="Kalkulation gespeichert.";
+};
+
+let offerBusy=false;
+const offerDate=value=>value.split("-").reverse().join(".");
+function offerMarkup(offer){
+  return `<header><div><p>Angebotsentwurf · Stand ${offer.version}</p><h2>${esc(offer.title)}</h2></div></header>
+    <p>Event am ${offerDate(offer.date)} · ${fmt(offer.pax)} Gäste</p>
+    <p class="offer-saved-on">Preisstand vom ${offerDate(offer.savedOn)}</p>
+    <h3>Menü / Leistungen</h3><ul>${offer.menu.map(name=>`<li>${esc(name)}</li>`).join("")}</ul>
+    <dl><div><dt>Preis pro Gast</dt><dd>${esc(moneyText(offer.perPaxCents))}</dd></div>
+    <div><dt>Gesamtpreis</dt><dd>${esc(moneyText(offer.totalCents))}</dd></div></dl>
+    ${offer.note?`<h3>Hinweis</h3><p class="offer-note">${esc(offer.note)}</p>`:""}`;
+}
+function clearOfferPreview(){
+  $("offerPreview").hidden=true;
+  $("offerPreviewBody").replaceChildren();
+  $("offerPrintSheet").replaceChildren();
+  $("offerPrintSheet").hidden=true;
+  document.body.classList.remove("print-offer-sheet");
+}
+function showOfferPreview(offer){
+  const html=offerMarkup(offer);
+  $("offerPreviewBody").innerHTML=html;
+  $("offerPrintSheet").innerHTML=html;
+  $("offerPreview").hidden=false;
+}
+function renderOfferHistory(event){
+  const target=$("offerHistory"),list=CCOfferSnapshot.list(event.offers).reverse();
+  if(!list.length){target.innerHTML='<p class="help">Noch kein Angebotsstand gespeichert.</p>';return;}
+  target.innerHTML=`<ul>${list.map(offer=>`<li><span><strong>Stand ${offer.version}</strong> · ${offerDate(offer.savedOn)}<br>${fmt(offer.pax)} Gäste · ${esc(moneyText(offer.totalCents))}</span><button type="button" class="small" data-offer="${offer.version}" aria-label="Stand ${offer.version} öffnen">Vorschau</button></li>`).join("")}</ul>`;
+  target.querySelectorAll("button").forEach(button=>button.onclick=()=>{
+    const offer=list.find(entry=>entry.version===Number(button.dataset.offer));
+    if(offer)showOfferPreview(offer);
+  });
+}
+$("offerSave").onclick=async()=>{
+  const id=quoteEventId,event=S.e.find(e=>e.id===id),{valid,input}=readQuote();
+  if(!event||!valid||offerBusy)return;
+  const offer=captureOffer(event,calculateQuote(event,input));
+  if(!offer)return;
+  offerBusy=true;
+  $("offerSave").disabled=true;
+  $("eventQuoteSave").disabled=true;
+  $("eventQuoteClose").disabled=true;
+  const history=event.offers;
+  event.offers=[...CCOfferSnapshot.list(history),offer];
+  try{
+    await save();
+    $("offerNote").value="";
+    renderOfferHistory(event);
+    showOfferPreview(offer);
+    $("offerStatus").textContent=`Stand ${offer.version} gespeichert.`;
+  }catch{
+    event.offers=history;
+    $("offerStatus").textContent="Angebotsstand konnte nicht gespeichert werden. Bitte erneut versuchen.";
+  }finally{
+    offerBusy=false;
+    $("eventQuoteClose").disabled=false;
+    refreshQuote();
+  }
+};
+$("eventQuoteDialog").addEventListener("cancel",e=>{if(offerBusy)e.preventDefault()});
+$("eventQuoteDialog").addEventListener("close",clearOfferPreview);
+const endOfferPrint=()=>{
+  document.body.classList.remove("print-offer-sheet");
+  $("offerPrintSheet").hidden=true;
+};
+window.addEventListener("afterprint",endOfferPrint);
+$("offerPrint").onclick=()=>{
+  if($("offerPreview").hidden)return;
+  $("offerPrintSheet").hidden=false;
+  document.body.classList.add("print-offer-sheet");
+  window.print();
 };
 
 let briefEventId=null;
@@ -752,7 +840,7 @@ $("saveEvent").onclick=async()=>{
   await save();
   renderAll();
 };
-async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie",planChange:undefined};S.e.push(c);await save();renderAll();startEventEdit(c.id)}
+async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie",planChange:undefined};delete c.offers;S.e.push(c);await save();renderAll();startEventEdit(c.id)}
 async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|")&&!k.startsWith("stock:"+eventScope(id)+"|"));await save();renderAll()}
 
 function renderProduction(){

@@ -122,3 +122,27 @@ button:disabled{opacity:.55;cursor:not-allowed}
 #sub-backup #backupStatus,#sub-backup #backupPreview,#sub-backup #undoBackup{grid-column:1/-1}
 @media(max-width:700px){#sub-backup .card{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:360px){header h1{font-size:clamp(17px,6.8vw,25px)}header .brand{gap:9px;min-width:0}header .logo{flex:0 0 42px}}
+
+.offer-stands{margin-top:16px;padding-top:8px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.offer-stands h3{margin:8px 0}
+.offer-stands textarea{min-height:60px;margin-bottom:6px;resize:vertical}
+#offerSave{margin-top:7px}
+#offerStatus:empty{display:none}
+#offerHistory ul{list-style:none;padding:0;margin:8px 0}
+#offerHistory li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+#offerPreview{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:11px}
+#offerPreviewBody h2,#offerPrintSheet h2{margin:4px 0}
+#offerPreviewBody dl div,#offerPrintSheet dl div{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:7px 0;border-bottom:1px solid}
+#offerPreviewBody dd,#offerPrintSheet dd{margin:0;text-align:right;font-weight:800}
+.offer-note{white-space:pre-wrap}
+.offer-saved-on{font-size:.87em}
+#offerPrintSheet{display:none}
+@page cateringOfferSheet{size:A4;margin:16mm}
+@media print{
+  body.print-offer-sheet{background:#fff;color:#121212}
+  body.print-offer-sheet .app,body.print-offer-sheet #eventPrintSheet{display:none!important}
+  body.print-offer-sheet #offerPrintSheet:not([hidden]){display:block;page:cateringOfferSheet;overflow-wrap:anywhere;font:11pt/1.45 Arial,sans-serif}
+  #offerPrintSheet h2{font-size:23pt}
+  #offerPrintSheet dl,#offerPrintSheet li{break-inside:avoid}
+  #offerPrintSheet h3,#offerPrintSheet header{break-after:avoid}
+}
