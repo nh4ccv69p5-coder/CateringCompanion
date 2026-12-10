@@ -125,7 +125,7 @@ function dateOf(days){
     // Distinct dates and partial batches: revise wedding count so both require
     // rounding. Aggregate must cover both separately scheduled full batches.
     await nav('events');await card(wedding).getByRole('button',{name:'Bearbeiten'}).click();
-    await $('#ep').fill('85');await $('#saveEvent').click();await card(wedding).getByText('85 Pax').waitFor();
+    await $('#ep').fill('85');await $('#saveEvent').click();await card(wedding).getByText('85 Pax',{exact:true}).waitFor();
     await show(wedding,'Einkauf');assert.equal(await qty('Sahne'),'10 l');assert.equal(await check('Sahne').isChecked(),false);
     await $('#shopEvent').selectOption('');assert.equal(await $('#shopRange').isEnabled(),true);
     assert.equal(await qty('Sahne'),'10 l'); // +18-day gala is out of the default 7-day range
