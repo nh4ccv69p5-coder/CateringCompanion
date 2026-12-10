@@ -217,42 +217,118 @@ function prunePrepDone(){
   const valid=new Set(S.e.flatMap(e=>prepForEvent(e).map(x=>x.key)));
   S.prepDone=S.prepDone.filter(k=>valid.has(k));
 }
-function renderPrepPlan(events,stationFilter){
-  const output=$("prepOut"),done=new Set(S.prepDone);
-  const eventPlans=events.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.n.localeCompare(b.n))
-    .map(event=>({event,steps:prepForEvent(event,stationFilter)})).filter(plan=>plan.steps.length);
-  const keys=eventPlans.flatMap(plan=>plan.steps.map(x=>x.key));
-  function showCount(){
-    $("prepCount").textContent=keys.length?`${keys.filter(k=>done.has(k)).length}/${keys.length} erledigt`:"";
-  }
-  showCount();
-  if(!keys.length){output.innerHTML='<p class="help">Keine Prep-Schritte für diese Auswahl. Du kannst sie beim Rezept hinterlegen.</p>';return;}
-  output.innerHTML=eventPlans.map(({event,steps})=>`
-    <div class="prep-event"><h3>${esc(event.n)} <span class="badge">${esc(event.p)} Pax</span></h3>
-      ${prepPhases.map(phase=>{
-        const list=steps.filter(x=>x.step.phase===phase.id);
-        if(!list.length)return "";
-        const date=addDays(event.date,phase.offset);
-        const service=phase.id==="before-service"&&event.meta?.service?` · Service ${esc(event.meta.service)}`:"";
-        return `<div class="due prep-phase-group"><h4>${phase.label} <span class="help">${dayLabel(date)} · ${esc(date)}${service}</span></h4>
-          ${list.map(({r,step,key})=>`<label class="task"><input class="prep-check" type="checkbox" data-key="${esc(key)}" ${done.has(key)?"checked":""}>
-            <span><b>${esc(step.text)}</b><span class="help prep-recipe">${esc(r.n)} · ${esc(station(r))}</span></span></label>`).join("")}
-        </div>`;
-      }).join("")}
-    </div>`).join("");
+const prepTodayGroups=[
+  {id:"overdue",label:"Überfällig"},
+  {id:"today",label:"Heute"},
+  {id:"service",label:"Kurz vor Service"}
+];
+let prepOnlyOpen=false;
+try{prepOnlyOpen=localStorage.getItem("cc-prep-only-open")==="1";}catch{}
+const prepOpenFilters=[$("todayPrepOpen"),$("planPrepOpen")];
+
+function renderPrepViews(){
+  renderTodayPrep();
+  const {events}=renderEventFilter("prod");
+  renderPrepPlan(events,$("prodStation").value);
+}
+prepOpenFilters.forEach(filter=>filter.onchange=()=>{
+  prepOnlyOpen=filter.checked;
+  try{localStorage.setItem("cc-prep-only-open",prepOnlyOpen?"1":"0");}catch{}
+  renderPrepViews();
+});
+
+function prepCheckbox(task,done,context){
+  const {r,step,key}=task;
+  return `<label class="task"><input class="prep-check" type="checkbox" data-key="${esc(key)}" ${done.has(key)?"checked":""}>
+    <span><b>${esc(step.text)}</b><span class="help prep-recipe">${esc(r.n)} · ${esc(station(r))}${context?" · "+esc(context):""}</span></span></label>`;
+}
+function attachPrepChecks(output,filter){
   output.querySelectorAll(".prep-check").forEach(box=>box.onchange=async()=>{
     const key=box.dataset.key;
-    if(box.checked)done.add(key);else done.delete(key);
+    const hadFocus=document.activeElement===box;
     S.prepDone=box.checked?[...new Set([...S.prepDone,key])]:S.prepDone.filter(k=>k!==key);
-    showCount();
+    renderPrepViews();
+    if(hadFocus){
+      const next=[...output.querySelectorAll(".prep-check")].find(input=>input.dataset.key===key)
+        ||output.querySelector(".prep-check")||filter;
+      next.focus({preventScroll:true});
+    }
     await save();
   });
 }
 
-function nav(p){$$("nav button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));$$(".page").forEach(x=>x.classList.toggle("on",x.id===p));window.scrollTo({top:0,behavior:"smooth"})}$$("nav button").forEach(b=>b.onclick=()=>nav(b.dataset.p));
+function serviceClock(value){
+  const match=String(value??"").trim().match(/^([01]?\d|2[0-3]):([0-5]\d)(?:\s*Uhr)?$/i);
+  return match?match[1].padStart(2,"0")+":"+match[2]:"";
+}
+function renderTodayPrep(now=new Date()){
+  const today=localISO(now),clock=String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).padStart(2,"0");
+  const done=new Set(S.prepDone),output=$("todayPrepOut");
+  $("todayPrepOpen").checked=prepOnlyOpen;
+  // Past events belong in the archive, not on the active shift dashboard.
+  const tasks=S.e.filter(event=>event.date>=today).flatMap(event=>
+    prepForEvent(event).flatMap(task=>{
+      const phase=prepPhases.find(x=>x.id===task.step.phase);
+      const due=addDays(event.date,phase.offset);
+      if(due>today)return [];
+      const beforeService=phase.id==="before-service",time=serviceClock(event.meta?.service);
+      const late=due<today||(beforeService&&time&&time<clock);
+      return [{...task,event,due,time,beforeService,group:late?"overdue":beforeService?"service":"today"}];
+    })
+  ).sort((a,b)=>a.due.localeCompare(b.due)||(a.time||"99:99").localeCompare(b.time||"99:99")||a.event.n.localeCompare(b.event.n));
+  const open=tasks.filter(task=>!done.has(task.key));
+  $("todayPrepCount").textContent=tasks.length?`${open.length} offen`:"";
+  const visible=prepOnlyOpen?open:tasks;
+  if(!visible.length){
+    output.innerHTML='<p class="help">'+(tasks.length?"Alle fälligen Prep-Schritte sind erledigt.":"Heute keine fälligen Prep-Schritte.")+'</p>';
+    return;
+  }
+  output.innerHTML=prepTodayGroups.map(({id,label})=>{
+    const rows=visible.filter(task=>task.group===id);
+    return rows.length?`<div class="due prep-phase-group" data-prep-group="${id}"><h4>${label}</h4>
+      ${rows.map(task=>{
+        const service=task.event.meta?.service;
+        const context=task.event.n+(task.due<today?" · fällig "+dayLabel(task.due):"")
+          +(task.beforeService?(service?" · Service "+service:" · keine Servicezeit"):"");
+        return prepCheckbox(task,done,context);
+      }).join("")}</div>`:"";
+  }).join("");
+  attachPrepChecks(output,$("todayPrepOpen"));
+}
+
+function renderPrepPlan(events,stationFilter){
+  const output=$("prepOut"),done=new Set(S.prepDone);
+  $("planPrepOpen").checked=prepOnlyOpen;
+  const eventPlans=events.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.n.localeCompare(b.n))
+    .map(event=>({event,steps:prepForEvent(event,stationFilter)})).filter(plan=>plan.steps.length);
+  const keys=eventPlans.flatMap(plan=>plan.steps.map(x=>x.key));
+  const completed=keys.filter(k=>done.has(k)).length;
+  $("prepCount").textContent=keys.length?`${completed}/${keys.length} erledigt`:"";
+  if(!keys.length){output.innerHTML='<p class="help">Keine Prep-Schritte für diese Auswahl. Du kannst sie beim Rezept hinterlegen.</p>';return;}
+  if(prepOnlyOpen&&completed===keys.length){output.innerHTML='<p class="help">Alle Prep-Schritte für diese Auswahl sind erledigt.</p>';return;}
+  output.innerHTML=eventPlans.map(({event,steps})=>{
+    const visible=prepOnlyOpen?steps.filter(task=>!done.has(task.key)):steps;
+    if(!visible.length)return "";
+    return `<div class="prep-event"><h3>${esc(event.n)} <span class="badge">${esc(event.p)} Pax</span></h3>
+      ${prepPhases.map(phase=>{
+        const list=visible.filter(x=>x.step.phase===phase.id);
+        if(!list.length)return "";
+        const date=addDays(event.date,phase.offset);
+        const service=phase.id==="before-service"&&event.meta?.service?` · Service ${esc(event.meta.service)}`:"";
+        return `<div class="due prep-phase-group"><h4>${phase.label} <span class="help">${dayLabel(date)} · ${esc(date)}${service}</span></h4>
+          ${list.map(task=>prepCheckbox(task,done)).join("")}
+        </div>`;
+      }).join("")}
+    </div>`;
+  }).join("");
+  attachPrepChecks(output,$("planPrepOpen"));
+}
+
+function nav(p){if(p==="today")renderToday();$$("nav button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));$$(".page").forEach(x=>x.classList.toggle("on",x.id===p));window.scrollTo({top:0,behavior:"smooth"})}$$("nav button").forEach(b=>b.onclick=()=>nav(b.dataset.p));
 function sub(p){$$(".subnav button").forEach(b=>b.classList.toggle("on",b.dataset.s===p));$$(".sub").forEach(x=>x.classList.toggle("on",x.id==="sub-"+p))}$$(".subnav button").forEach(b=>b.onclick=()=>sub(b.dataset.s));
 
 function renderToday(){
+  renderTodayPrep();
   let t=todayISO(),items=groupedTasks(S.e,{dueFrom:t,dueTo:t}).filter(x=>!x.done);
   let mins=items.reduce((n,x)=>n+x.active,0),sts=[...new Set(items.map(x=>x.st))];
   $("todayTitle").textContent="Heute · "+new Date().toLocaleDateString("de-DE",{weekday:"long",day:"2-digit",month:"long"});
@@ -271,9 +347,31 @@ function renderToday(){
 }
 
 function renderEvents(){let view=$("eventView")?.value||"upcoming",t=todayISO(),eventList=S.e.filter(e=>view==="all"||(view==="upcoming"?e.date>=t:e.date<t));$("eventChoices").innerHTML=S.d.length?S.d.map(d=>`<label class=task><input class=dishPick type=checkbox value="${d.id}"><span><b>${esc(d.n)}</b><div class=help>${d.c.length} Komponenten</div></span></label>`).join(""):"<div class=warn>Erst ein Gericht anlegen.</div>";$("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div></div>`).join(""):"<div class=card>Noch keine Events.</div>";$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
-function startEventEdit(id){let e=S.e.find(x=>x.id===id);if(!e)return;editE=id;$("en").value=e.n;$("ed").value=e.date;$("ep").value=e.p;$$(".dishPick").forEach(x=>x.checked=e.ds.includes(x.value));$("eventTitle").textContent="Event bearbeiten";$("eventBannerText").textContent="Bearbeitungsmodus: "+e.n;$("eventBanner").classList.add("on");$("saveEvent").textContent="Änderungen speichern";nav("events")}
-function cancelEvent(){editE=null;$("eventStatus").textContent="";$("en").value="";$("ed").value="";$("ep").value=100;$$(".dishPick").forEach(x=>x.checked=false);$("eventTitle").textContent="Neues Event";$("eventBanner").classList.remove("on");$("saveEvent").textContent="Event speichern"}$("cancelEvent").onclick=cancelEvent;
-$("saveEvent").onclick=async()=>{let n=$("en").value.trim(),date=$("ed").value,p=+$("ep").value,ds=$$(".dishPick:checked").map(x=>x.value);if(!validPax(p)){$("eventStatus").innerHTML=`<div class=err>${paxError}</div>`;return}if(!n||!date||!ds.length){$("eventStatus").innerHTML="<div class=err>Bitte alle Pflichtfelder ausfüllen.</div>";return}$("eventStatus").textContent="";let v={n,date,p,ds};if(editE){let i=S.e.findIndex(x=>x.id===editE);S.e[i]={...S.e[i],...v};invalidateEventTasks(S.e[i].id)}else S.e.push({id:uid(),...v});cancelEvent();await save();renderAll()};
+let legacyEventService="";
+function fillEventService(value){
+  const raw=typeof value==="string"?value:"";
+  const clock=serviceClock(raw);
+  legacyEventService=clock?"":raw;
+  $("eservice").value=clock;
+  $("eventServiceHint").textContent=legacyEventService?"Importiert: "+legacyEventService:"";
+  $("eventServiceHint").hidden=!legacyEventService;
+  $("clearEventService").hidden=!(clock||legacyEventService);
+}
+$("eservice").oninput=()=>{
+  legacyEventService="";
+  $("eventServiceHint").hidden=true;
+  $("clearEventService").hidden=!$("eservice").value;
+};
+$("clearEventService").onclick=()=>{fillEventService("");$("eservice").focus();};
+
+function startEventEdit(id){let e=S.e.find(x=>x.id===id);if(!e)return;editE=id;$("en").value=e.n;$("ed").value=e.date;$("ep").value=e.p;fillEventService(e.meta?.service);$$(".dishPick").forEach(x=>x.checked=e.ds.includes(x.value));$("eventTitle").textContent="Event bearbeiten";$("eventBannerText").textContent="Bearbeitungsmodus: "+e.n;$("eventBanner").classList.add("on");$("saveEvent").textContent="Änderungen speichern";nav("events")}
+function cancelEvent(){editE=null;$("eventStatus").textContent="";$("en").value="";$("ed").value="";$("ep").value=100;fillEventService("");$$(".dishPick").forEach(x=>x.checked=false);$("eventTitle").textContent="Neues Event";$("eventBanner").classList.remove("on");$("saveEvent").textContent="Event speichern"}$("cancelEvent").onclick=cancelEvent;
+$("saveEvent").onclick=async()=>{let n=$("en").value.trim(),date=$("ed").value,p=+$("ep").value,ds=$$(".dishPick:checked").map(x=>x.value);if(!validPax(p)){$("eventStatus").innerHTML=`<div class=err>${paxError}</div>`;return}if(!n||!date||!ds.length){$("eventStatus").innerHTML="<div class=err>Bitte alle Pflichtfelder ausfüllen.</div>";return}$("eventStatus").textContent="";let v={n,date,p,ds},service=$("eservice").value||legacyEventService;
+  if(editE){
+    let i=S.e.findIndex(x=>x.id===editE),old=S.e[i];
+    S.e[i]={...old,...v,meta:{...old.meta,service}};
+    if(old.date!==date||old.p!==p||old.ds.length!==ds.length||old.ds.some(id=>!ds.includes(id)))invalidateEventTasks(old.id);
+  }else S.e.push({id:uid(),...v,...(service?{meta:{service}}:{})});cancelEvent();await save();renderAll()};
 async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie"};S.e.push(c);await save();renderAll();startEventEdit(c.id)}
 async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|"));await save();renderAll()}
 

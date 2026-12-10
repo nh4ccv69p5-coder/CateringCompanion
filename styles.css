@@ -45,3 +45,11 @@
 .prep-edit-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.3fr) auto;gap:8px;align-items:end;margin:8px 0}
 #addRecipePrep{margin-top:5px}
 @media(max-width:700px){.prep-edit-row{grid-template-columns:minmax(0,1fr) auto}.prep-edit-row label:first-child{grid-column:1/-1}}
+
+.prep-filter{display:flex;align-items:center;gap:8px;margin:9px 0;color:var(--text);min-height:32px}
+.prep-filter input{width:20px;height:20px;margin:0}
+#todayPrepCount:empty{display:none}
+#todayPrepOut [data-prep-group="overdue"]{border-left-color:#be7565}
+.event-service{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;align-items:end;max-width:340px;margin:8px 0}
+.event-service input{min-width:0}
+.event-service p{grid-column:1/-1;margin:0;overflow-wrap:anywhere}
