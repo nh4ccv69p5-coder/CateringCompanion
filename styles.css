@@ -82,3 +82,15 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .stock-row{display:flex;flex-wrap:wrap;gap:7px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0}
 .stock-row b{margin-right:auto;overflow-wrap:anywhere}
 .stock-covered{color:#bfe6c7;text-align:center;font-weight:900}
+
+.event-extra{border:1px solid var(--line);border-radius:11px;margin:9px 0;padding:10px}
+.event-extra summary{cursor:pointer;font-weight:800}
+.event-extra label{margin-top:8px}
+.event-extra textarea{min-height:64px}
+#eventBriefDialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);width:min(94vw,600px);max-height:88dvh;overflow:auto;padding:15px}
+#eventBriefDialog::backdrop{background:#0009}
+#eventBriefDialog [hidden]{display:none}
+#eventBriefTitle{margin:.3em 0}
+#eventBriefText{display:block;min-height:210px}
+#eventBriefCopy{margin-top:7px}
+#eventBriefFeedback:empty{display:none}

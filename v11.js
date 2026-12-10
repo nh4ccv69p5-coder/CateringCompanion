@@ -21,8 +21,8 @@ function inferCategory(r){
 }
 function ensureV11UI(){
   const ver=document.querySelector(".ver");
-  if(ver) ver.textContent="V11.7";
-  document.title="CateringCompanion V11.7";
+  if(ver) ver.textContent="V11.8";
+  document.title="CateringCompanion V11.8";
 
   if(!$("rcat")){
     const stationLabel=$("rst")?.parentElement;
