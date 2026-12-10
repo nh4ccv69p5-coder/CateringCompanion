@@ -79,7 +79,9 @@ function parseIng(t){
   }).filter(Boolean)
 }
 function factor(r,target,u){if(u===r.u)return target/r.y;if(u==="pax"&&r.p)return target/r.p;if(u==="pax"&&r.u==="pax")return target/r.y;return null}
-function eventTasks(e){let m={};e.ds.forEach(di=>{let d=S.d.find(x=>x.id===di);if(!d)return;d.c.forEach(c=>{let r=S.r.find(x=>x.id===c.id);if(!r)return;let k=r.id+"|"+c.u;if(!m[k])m[k]={r,target:0,u:c.u};m[k].target+=c.q*e.p})});return Object.values(m).map(z=>{let f=factor(z.r,z.target,z.u),pf=f==null?null:plannedFactor({...z,f});return{...z,f,pf,due:addDays(e.date,-(z.r.pd||0)),mins:pf==null?0:Math.round(pf*(z.r.active??z.r.pm??0)),passive:pf==null?0:Math.round(pf*(z.r.passive||0))}})}
+const validPax=p=>Number.isSafeInteger(p)&&p>0;
+const paxError="Bitte eine ganze Gästezahl größer als 0 eingeben.";
+function eventTasks(e){if(!validPax(Number(e.p)))return [];let m={};e.ds.forEach(di=>{let d=S.d.find(x=>x.id===di);if(!d)return;d.c.forEach(c=>{let r=S.r.find(x=>x.id===c.id);if(!r)return;let k=r.id+"|"+c.u;if(!m[k])m[k]={r,target:0,u:c.u};m[k].target+=c.q*e.p})});return Object.values(m).map(z=>{let f=factor(z.r,z.target,z.u),pf=f==null?null:plannedFactor({...z,f});return{...z,f,pf,due:addDays(e.date,-(z.r.pd||0)),mins:pf==null?0:Math.round(pf*(z.r.active??z.r.pm??0)),passive:pf==null?0:Math.round(pf*(z.r.passive||0))}})}
 function plannedFactor(t){let f=t.f;if(f==null)return null;let mult=1+(Number(t.r.buf||0)+Number(t.r.waste||0))/100;f*=mult;if(t.r.roundBatch)f=Math.ceil(f);return f}
 function taskKey(e,t){return e.id+"_"+t.r.id+"_"+t.u}
 function invalidateEventTasks(eventId){S.x=S.x.filter(k=>!k.startsWith(eventId+"_"))}
@@ -126,6 +128,31 @@ function groupedTasks(events,opts={}){
 function station(r){return(r.st||"").trim()||"Ohne Posten"}function inRange(date,range){let t=todayISO();return date>=t&&(range==="all"||date<=addDays(t,+range))}function future(range="all"){return S.e.filter(e=>inRange(e.date,range))}
 function cat(n,c){if(c)return c;n=n.toLowerCase();if(/butter|milch|sahne|rahm|joghurt|quark|käse|parmesan/.test(n))return"Molkerei";if(/rind|kalb|schwein|huhn|ente|lamm|fleisch|fisch|lachs|zander/.test(n))return"Fleisch & Fisch";if(/kartoff|zwiebel|karott|tomat|paprika|pilz|salat|gurke|apfel|zitr|kräuter/.test(n))return"Gemüse & Obst";if(/mehl|zucker|reis|nudel|öl|essig|salz|pfeffer|fond|senf/.test(n))return"Trockenlager";return"Sonstiges"}
 
+function eventScope(id){return "event:"+encodeURIComponent(id)}
+function renderEventFilter(prefix){
+  const select=$(prefix+"Event"),selected=select.value;
+  const events=S.e.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.n.localeCompare(b.n));
+  select.replaceChildren(new Option("Alle Events",""),...events.map(e=>{
+    const date=new Date(e.date+"T12:00:00").toLocaleDateString("de-DE");
+    const archive=e.date<todayISO()?" · Archiv":"";
+    return new Option(e.n+" · "+date+archive,e.id);
+  }));
+  const event=events.find(e=>e.id===selected);
+  select.value=event?event.id:"";
+  const range=$(prefix+"Range");
+  range.disabled=!!event;
+  return {events:event?[event]:future(range.value),scope:event?eventScope(event.id):range.value};
+}
+function openEventList(page,id){
+  const prefix=page==="production"?"prod":"shop";
+  $(prefix+"Event").value=id;
+  if(page==="production"){
+    $("prodStation").value="";
+    renderProduction();
+  }else renderShopping();
+  nav(page);
+}
+
 function nav(p){$$("nav button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));$$(".page").forEach(x=>x.classList.toggle("on",x.id===p));window.scrollTo({top:0,behavior:"smooth"})}$$("nav button").forEach(b=>b.onclick=()=>nav(b.dataset.p));
 function sub(p){$$(".subnav button").forEach(b=>b.classList.toggle("on",b.dataset.s===p));$$(".sub").forEach(x=>x.classList.toggle("on",x.id==="sub-"+p))}$$(".subnav button").forEach(b=>b.onclick=()=>sub(b.dataset.s));
 
@@ -147,20 +174,20 @@ function renderToday(){
   })
 }
 
-function renderEvents(){let view=$("eventView")?.value||"upcoming",t=todayISO(),eventList=S.e.filter(e=>view==="all"||(view==="upcoming"?e.date>=t:e.date<t));$("eventChoices").innerHTML=S.d.length?S.d.map(d=>`<label class=task><input class=dishPick type=checkbox value="${d.id}"><span><b>${esc(d.n)}</b><div class=help>${d.c.length} Komponenten</div></span></label>`).join(""):"<div class=warn>Erst ein Gericht anlegen.</div>";$("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div></div>`).join(""):"<div class=card>Noch keine Events.</div>";$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
+function renderEvents(){let view=$("eventView")?.value||"upcoming",t=todayISO(),eventList=S.e.filter(e=>view==="all"||(view==="upcoming"?e.date>=t:e.date<t));$("eventChoices").innerHTML=S.d.length?S.d.map(d=>`<label class=task><input class=dishPick type=checkbox value="${d.id}"><span><b>${esc(d.n)}</b><div class=help>${d.c.length} Komponenten</div></span></label>`).join(""):"<div class=warn>Erst ein Gericht anlegen.</div>";$("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div></div>`).join(""):"<div class=card>Noch keine Events.</div>";$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
 function startEventEdit(id){let e=S.e.find(x=>x.id===id);if(!e)return;editE=id;$("en").value=e.n;$("ed").value=e.date;$("ep").value=e.p;$$(".dishPick").forEach(x=>x.checked=e.ds.includes(x.value));$("eventTitle").textContent="Event bearbeiten";$("eventBannerText").textContent="Bearbeitungsmodus: "+e.n;$("eventBanner").classList.add("on");$("saveEvent").textContent="Änderungen speichern";nav("events")}
-function cancelEvent(){editE=null;$("en").value="";$("ed").value="";$("ep").value=100;$$(".dishPick").forEach(x=>x.checked=false);$("eventTitle").textContent="Neues Event";$("eventBanner").classList.remove("on");$("saveEvent").textContent="Event speichern"}$("cancelEvent").onclick=cancelEvent;
-$("saveEvent").onclick=async()=>{let n=$("en").value.trim(),date=$("ed").value,p=+$("ep").value,ds=$$(".dishPick:checked").map(x=>x.value);if(!n||!date||!p||!ds.length){$("eventStatus").innerHTML="<div class=err>Bitte alle Pflichtfelder ausfüllen.</div>";return}let v={n,date,p,ds};if(editE){let i=S.e.findIndex(x=>x.id===editE);S.e[i]={...S.e[i],...v};invalidateEventTasks(S.e[i].id)}else S.e.push({id:uid(),...v});cancelEvent();await save();renderAll()};
+function cancelEvent(){editE=null;$("eventStatus").textContent="";$("en").value="";$("ed").value="";$("ep").value=100;$$(".dishPick").forEach(x=>x.checked=false);$("eventTitle").textContent="Neues Event";$("eventBanner").classList.remove("on");$("saveEvent").textContent="Event speichern"}$("cancelEvent").onclick=cancelEvent;
+$("saveEvent").onclick=async()=>{let n=$("en").value.trim(),date=$("ed").value,p=+$("ep").value,ds=$$(".dishPick:checked").map(x=>x.value);if(!validPax(p)){$("eventStatus").innerHTML=`<div class=err>${paxError}</div>`;return}if(!n||!date||!ds.length){$("eventStatus").innerHTML="<div class=err>Bitte alle Pflichtfelder ausfüllen.</div>";return}$("eventStatus").textContent="";let v={n,date,p,ds};if(editE){let i=S.e.findIndex(x=>x.id===editE);S.e[i]={...S.e[i],...v};invalidateEventTasks(S.e[i].id)}else S.e.push({id:uid(),...v});cancelEvent();await save();renderAll()};
 async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie"};S.e.push(c);await save();renderAll();startEventEdit(c.id)}
-async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));await save();renderAll()}
+async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|"));await save();renderAll()}
 
 function renderProduction(){
-  let range=$("prodRange").value,filter=$("prodStation").value;
+  const {events}=renderEventFilter("prod");
   let sts=[...new Set(S.r.map(station))].sort(),old=$("prodStation").value;
   $("prodStation").innerHTML='<option value="">Alle Posten</option>'+sts.map(x=>`<option>${esc(x)}</option>`).join("");
   if(sts.includes(old))$("prodStation").value=old;
 
-  let a=groupedTasks(future(range),{stationFilter:filter})
+  let a=groupedTasks(events,{stationFilter:$("prodStation").value})
     .sort((x,y)=>x.due.localeCompare(y.due)||x.st.localeCompare(y.st)||x.r.n.localeCompare(y.r.n));
 
   if(!a.length){$("productionOut").innerHTML="<div class=card>Keine Produktion.</div>";return}
@@ -178,25 +205,18 @@ function renderProduction(){
 }
 
 function renderShopping(){
-  let range=$("shopRange").value,group={};
-  future(range).forEach(e=>eventTasks(e).forEach(t=>{
-    let key=t.r.id+"|"+t.u;
-    if(!group[key])group[key]={r:t.r,rawFactor:0};
-    if(t.f!=null)group[key].rawFactor+=t.f;
-  }));
-  let contributions=[];
-  Object.values(group).forEach(g=>{
-    let plan=combinedBatchPlan(g.rawFactor,g.r);if(!plan)return;
-    g.r.a.forEach(i=>{
-      contributions.push({
-        name:i.n,amount:i.a*plan.finalFactor,unit:i.u,category:i.c,
-        pack:i.pack||0,packUnit:i.packUnit||i.u
-      });
-    });
-  });
+  const {events,scope}=renderEventFilter("shop");
+  // Use the production plan's grouping and rounding. Work on different prep
+  // dates cannot share a batch, but the ingredient order can still be combined.
+  const contributions=groupedTasks(events).flatMap(({r,plan})=>
+    plan?r.a.map(i=>({
+      name:i.n,amount:i.a*plan.finalFactor,unit:i.u,category:i.c,
+      pack:i.pack||0,packUnit:i.packUnit||i.u
+    })):[]
+  );
   let a=aggregateIngredients(contributions).map(i=>({...i,cat:cat(i.name,i.category)}));
   if($("shopSort").value==="alpha")a.sort((x,y)=>x.name.localeCompare(y.name));else a.sort((x,y)=>x.cat.localeCompare(y.cat)||x.name.localeCompare(y.name));
-  if(!a.length){$("shoppingOut").innerHTML="Kein Einkaufsbedarf.";S.shop=S.shop.filter(k=>!k.startsWith(`${range}|`));save();return}
+  if(!a.length){$("shoppingOut").innerHTML="Kein Einkaufsbedarf.";S.shop=S.shop.filter(k=>!k.startsWith(`${scope}|`));save();return}
   const activeKeys=[];
   const groupedByCategory=$("shopSort").value!=="alpha";
   let line=i=>{
@@ -212,12 +232,12 @@ function renderShopping(){
       warning=true;
       details.push(`Gebinde prüfen: ${purchase.options.map(option=>`${fmt(option.amount)} ${option.unit}`).join(" / ")}`);
     }
-    let k=`${range}|${i.canonical}|${primaryUnit}|${Number(primaryAmount).toFixed(3)}`;activeKeys.push(k);
+    let k=`${scope}|${i.canonical}|${primaryUnit}|${Number(primaryAmount).toFixed(3)}`;activeKeys.push(k);
     return`<label class="shopline${warning?" shopline-warning":""}"><input class=scheck data-k="${esc(k)}" type=checkbox ${S.shop.includes(k)?"checked":""}><span class=shopbody><b>${esc(i.name)}</b>${details.length?`<span class="help shopmeta">${details.map(esc).join(" · ")}</span>`:""}</span><span class=shopqty><b>${fmt(primaryAmount)} ${esc(primaryUnit)}</b><small>${action}</small></span></label>`;
   };
   if($("shopSort").value==="alpha")$("shoppingOut").innerHTML=a.map(line).join("");
   else{let by={};a.forEach(i=>(by[i.cat]??=[]).push(i));$("shoppingOut").innerHTML=Object.entries(by).map(([c,v])=>`<div class=category><h3>${esc(c)}</h3>${v.map(line).join("")}</div>`).join("")}
-  S.shop=S.shop.filter(k=>!k.startsWith(`${range}|`)||activeKeys.includes(k));save();
+  S.shop=S.shop.filter(k=>!k.startsWith(`${scope}|`)||activeKeys.includes(k));save();
   $$(".scheck").forEach(c=>c.onchange=async()=>{let k=c.dataset.k;if(c.checked&&!S.shop.includes(k))S.shop.push(k);if(!c.checked)S.shop=S.shop.filter(x=>x!==k);await save()})
 }
 
@@ -274,12 +294,17 @@ function splitMenu(v){return String(v||"").split(/[;|\n•]+/).map(normalizeText
 function parseFunction(t){
   let o={n:"",date:"",p:null,d:[],service:"",location:"",contact:"",allergies:"",notes:""};
   let lines=String(t||"").split(/\r?\n/).map(normalizeTextLine).filter(Boolean);
-  let noteLines=[];
+  let noteLines=[],sawPaxLabel=false;
   lines.forEach((l,idx)=>{
     let m;
     if(!o.n&&(m=l.match(/^(?:event|function|veranstaltung|veranstaltungsname|anlass|booking)\s*[:\-]\s*(.+)$/i)))o.n=m[1].trim();
     if(!o.date&&(m=l.match(/^(?:datum|date|veranstaltungsdatum)\s*[:\-]\s*(.+)$/i)))o.date=parseDateValue(m[1]);
-    if(!o.p&&(m=l.match(/^(?:pax|gäste|gaeste|personen|teilnehmer|anzahl)\s*[:\-]\s*(\d{1,5})/i)))o.p=+m[1];
+    if(!sawPaxLabel&&(m=l.match(/^(?:pax|gäste|gaeste|personen|teilnehmer|anzahl)\s*[:\-]\s*(.*)$/i))){
+      sawPaxLabel=true;
+      const number=m[1].match(/^[+-]?\d+(?:[.,]\d+)?(?=\s|$|(?:pax|personen|gäste|gaeste)\b)/i)?.[0];
+      const p=number?Number(number.replace(",",".")):NaN;
+      if(validPax(p))o.p=p;
+    }
     if(!o.service&&(m=l.match(/^(?:service|essen|essenszeit|dinner|lunch|start|beginn)\s*[:\-]\s*(.+)$/i)))o.service=m[1].trim();
     if(!o.location&&(m=l.match(/^(?:ort|location|raum|venue)\s*[:\-]\s*(.+)$/i)))o.location=m[1].trim();
     if(!o.contact&&(m=l.match(/^(?:ansprechpartner|kontakt|contact|kunde)\s*[:\-]\s*(.+)$/i)))o.contact=m[1].trim();
@@ -288,7 +313,11 @@ function parseFunction(t){
     if((m=l.match(/^(?:notiz|notizen|bemerkung|bemerkungen|hinweis|hinweise|info)\s*[:\-]\s*(.+)$/i)))noteLines.push(m[1].trim());
   });
   if(!o.date){let all=lines.join(" ");let m=all.match(/\b(\d{1,2}[.\-\/]\d{1,2}[.\-\/]\d{2,4})\b/);if(m)o.date=parseDateValue(m[1])}
-  if(!o.p){let all=lines.join(" ");let m=all.match(/\b(\d{2,4})\s*(?:pax|personen|gäste|gaeste)\b/i);if(m)o.p=+m[1]}
+  if(!sawPaxLabel){
+    const number=lines.join(" ").match(/([+-]?\d+(?:[.,]\d+)?)\s*(?:pax|personen|gäste|gaeste)\b/i)?.[1];
+    const p=number?Number(number.replace(",",".")):NaN;
+    if(validPax(p))o.p=p;
+  }
   o.d=[...new Set(o.d)];
   o.notes=noteLines.join("\n");
   return o;
@@ -315,6 +344,7 @@ function bestDishMatch(name){
 }
 function renderFunctionReview(o){
   $("functionReview").style.display="block";
+  $("functionCreateStatus").textContent="";
   $("frName").value=o.n||"";
   $("frDate").value=o.date||"";
   $("frPax").value=o.p||"";
@@ -368,7 +398,8 @@ $("functionFile").onchange=async e=>{
 $("parseFunction").onclick=()=>renderFunctionReview(parseFunction($("functionText").value));
 $("createFunctionEvent").onclick=async()=>{
   let n=$("frName").value.trim(),date=$("frDate").value,p=+$("frPax").value;
-  if(!n||!date||!p){$("functionCreateStatus").innerHTML='<div class=err>Name, Datum und Pax müssen vorhanden sein.</div>';return}
+  if(!validPax(p)){$("functionCreateStatus").innerHTML=`<div class=err>${paxError}</div>`;return}
+  if(!n||!date){$("functionCreateStatus").innerHTML='<div class=err>Name und Datum müssen vorhanden sein.</div>';return}
   let ds=$$(".functionDishSelect").map(x=>x.value).filter(Boolean);
   let meta={
     service:$("frService").value.trim(),
@@ -384,6 +415,6 @@ $("createFunctionEvent").onclick=async()=>{
 };
 $("exportBtn").onclick=()=>{let b=new Blob([JSON.stringify(S,null,2)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="CateringCompanion_Backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
 $("importFile").onchange=e=>{let f=e.target.files?.[0];if(!f)return;let r=new FileReader;r.onload=async()=>{try{let d=JSON.parse(String(r.result||"{}"));normalizeState(d);await save();renderAll()}catch{alert("Backup ungültig")}};r.readAsText(f)}
-$("prodRange").onchange=renderProduction;$("prodStation").onchange=renderProduction;$("shopRange").onchange=renderShopping;$("shopSort").onchange=renderShopping;$("stationFilter").onchange=renderStations;$("stationRange").onchange=renderStations;
+$("prodEvent").onchange=renderProduction;$("shopEvent").onchange=renderShopping;$("prodRange").onchange=renderProduction;$("prodStation").onchange=renderProduction;$("shopRange").onchange=renderShopping;$("shopSort").onchange=renderShopping;$("stationFilter").onchange=renderStations;$("stationRange").onchange=renderStations;
 function renderAll(){renderToday();renderEvents();renderProduction();renderShopping();renderRecipes();renderDishes();renderStations()}(async()=>{await load();if(!S.r.length){seedPlaceholderRecipes();await save()}renderAll()})();
 $("recipeSearch").oninput=renderRecipes;$("dishSearch").oninput=renderDishes;$("eventView").onchange=renderEvents;

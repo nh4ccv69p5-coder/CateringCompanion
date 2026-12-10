@@ -21,7 +21,7 @@ function inferCategory(r){
 }
 function ensureV11UI(){
   const ver=document.querySelector(".ver");
-  if(ver) ver.textContent="V11.1";
+  if(ver) ver.textContent="V11.2";
   document.title="CateringCompanion V11.1";
 
   if(!$("rcat")){
