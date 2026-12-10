@@ -1,5 +1,5 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V12.0</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
-<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V12.0</span></header>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V12.1</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
+<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V12.1</span></header>
 <nav id="nav"><button class="on" data-p="today">Heute</button><button data-p="events">Events</button><button data-p="production">Produktion</button><button data-p="shopping">Einkauf</button><button data-p="more">Mehr</button></nav>
 
 <section id="today" class="page on"><div class="hero"><small>PRODUKTIONSCOCKPIT</small><h2 id="todayTitle">Heute</h2><p>Was wirklich ansteht – nach Posten sortiert.</p><div id="stats" class="stats"></div></div>
@@ -126,7 +126,7 @@
 </div>
 </section>
 <dialog id="eventQuoteDialog" aria-labelledby="eventQuoteTitle">
- <div class="row"><h2 id="eventQuoteTitle">Angebotskalkulation</h2><button id="eventQuoteClose" type="button" class="small">Schließen</button></div>
+ <div class="row"><h2 id="eventQuoteTitle">Angebots<wbr>kalkulation</h2><button id="eventQuoteClose" type="button" class="small">Schließen</button></div>
  <p id="eventQuoteContext"></p>
  <p class="hint">Zutatenverbrauch inkl. Vorrat, ohne Gebindereste. Keine Steuerberechnung und kein Versand.</p>
  <div class="g2">
@@ -140,6 +140,19 @@
  <details class="quote-details"><summary>Zutaten und Preise prüfen</summary><div id="quoteIngredients"></div></details>
  <button id="eventQuoteSave" type="button" class="primary">Kalkulation speichern</button>
  <p id="eventQuoteStatus" aria-live="polite"></p>
+ <section class="offer-stands" aria-labelledby="offerStandsTitle">
+  <h3 id="offerStandsTitle">Feste Angebotsstände</h3>
+  <p class="hint">Jeder Stand speichert Preis, Gästezahl und Menü. Änderungen am Event oder Einkauf ändern alte Stände nicht. Es wird nichts verschickt.</p>
+  <label>Hinweis fürs PDF (optional)<textarea id="offerNote" rows="2" maxlength="1200"></textarea></label>
+  <p id="offerSaveHint" class="hint">Zum Speichern muss der Preisvorschlag vollständig sein. Aufschlag bei Bedarf auf 0 setzen.</p>
+  <button id="offerSave" type="button" disabled>Angebotsstand speichern</button>
+  <p id="offerStatus" aria-live="polite"></p>
+  <div id="offerHistory"></div>
+  <section id="offerPreview" aria-label="PDF-Vorschau" tabindex="-1" hidden>
+   <div id="offerPreviewBody"></div>
+   <button id="offerPrint" type="button" class="primary">Drucken / als PDF speichern</button>
+  </section>
+ </section>
 </dialog>
 <dialog id="eventBriefDialog" aria-labelledby="eventBriefTitle">
  <div class="row"><h2 id="eventBriefTitle">Event-Briefing</h2><button id="eventBriefClose" type="button" class="small">Schließen</button></div>
@@ -155,5 +168,10 @@
   <div id="eventPrintPreview"></div>
   <button id="eventPrintGo" class="primary" type="button">Drucken / als PDF speichern</button>
 </dialog>
-</div><article id="eventPrintSheet" hidden></article>
-<script src="shopping-core.js"></script><script src="plan-delta.js"></script><script src="print-sheet.js"></script><script src="recipe-import.js"></script><script src="shopping-csv.js"></script><script src="event-brief.js"></script><script src="shopping-prices.js"></script><script src="event-quote.js"></script><script src="backup-check.js"></script><script src="pdf-text.js"></script><script src="app.js"></script><script src="v11.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script></body></html>
+</div><article id="eventPrintSheet" hidden></article><article id="offerPrintSheet" hidden></article>
+<dialog id="storageConflict" aria-labelledby="storageConflictTitle">
+ <h2 id="storageConflictTitle">Neuere Daten in einem anderen Tab</h2>
+ <p>Die Änderung hier wurde nicht gespeichert, damit der neuere Stand erhalten bleibt. Lade diesen Tab neu und wiederhole deine Änderung.</p>
+ <button id="reloadAfterConflict" class="primary" type="button" autofocus>Neu laden</button>
+</dialog>
+<script src="shopping-core.js"></script><script src="plan-delta.js"></script><script src="print-sheet.js"></script><script src="recipe-import.js"></script><script src="shopping-csv.js"></script><script src="event-brief.js"></script><script src="shopping-prices.js"></script><script src="event-quote.js"></script><script src="offer-snapshot.js"></script><script src="backup-check.js"></script><script src="pdf-text.js"></script><script src="app.js"></script><script src="v11.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script></body></html>
