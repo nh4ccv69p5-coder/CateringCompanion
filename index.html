@@ -1,5 +1,5 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V11.7</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
-<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V11.7</span></header>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V11.8</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
+<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V11.8</span></header>
 <nav id="nav"><button class="on" data-p="today">Heute</button><button data-p="events">Events</button><button data-p="production">Produktion</button><button data-p="shopping">Einkauf</button><button data-p="more">Mehr</button></nav>
 
 <section id="today" class="page on"><div class="hero"><small>PRODUKTIONSCOCKPIT</small><h2 id="todayTitle">Heute</h2><p>Was wirklich ansteht – nach Posten sortiert.</p><div id="stats" class="stats"></div></div>
@@ -15,11 +15,17 @@
   <label>Servicezeit (optional)<input id="eservice" type="time"></label>
   <button id="clearEventService" type="button" class="small" hidden>Zeit entfernen</button>
   <p id="eventServiceHint" class="help" hidden></p>
-</div><p class="hint">Gerichte auswählen</p><div id="eventChoices"></div>
+</div>
+<details id="eventExtra" class="event-extra">
+ <summary>Ort, Sonderkost &amp; Übergabe</summary>
+ <label>Ort<input id="eventLocation" placeholder="z. B. Orangerie"></label>
+ <label>Sonderkost (optional)<textarea id="eventDietary" placeholder="z. B. 2 Portionen glutenfrei"></textarea></label>
+ <label>Aufbauhinweise fürs Team<textarea id="eventTeamNotes" placeholder="z. B. Buffet ab 16 Uhr aufbauen"></textarea></label>
+</details><p class="hint">Gerichte auswählen</p><div id="eventChoices"></div>
 <div id="eventUnassigned" hidden></div>
 <div class="toolbar"><button id="previewEventChanges" type="button" class="small" hidden>Änderungen ansehen</button></div>
 <div id="eventChangePreview" class="plan-comparison" aria-live="polite" hidden></div>
-<button id="saveEvent" class="primary">Event speichern</button><div id="eventStatus"></div></div><div class="card"><label>Eventanzeige<select id="eventView"><option value="upcoming">Kommende</option><option value="archived">Archiv</option><option value="all">Alle</option></select></label></div><div id="eventCards"></div></section>
+<button id="saveEvent" class="primary">Event speichern</button><div id="eventStatus"></div></div><div class="card g2"><label>Events suchen<input type="search" id="eventSearch" placeholder="Name, Ort oder Datum" autocomplete="off"></label><label>Eventanzeige<select id="eventView"><option value="upcoming">Kommende</option><option value="archived">Archiv</option><option value="all">Alle</option></select></label></div><div id="eventCards"></div></section>
 
 <section id="production" class="page"><div class="head"><h2>Produktionsplan</h2><p>Gebündelt nach Posten und Fälligkeit. Direkt hier abhaken.</p></div><div class="card g3"><label>Event<select id="prodEvent"><option value="">Alle Events</option></select></label><label>Zeitraum<select id="prodRange"><option value="7">7 Tage</option><option value="14">14 Tage</option><option value="30">30 Tage</option><option value="all">Alle</option></select></label><label>Posten<select id="prodStation"><option value="">Alle Posten</option></select></label></div><div id="productionCheck" hidden></div><details id="prepPlan" class="card">
   <summary id="prepSummary">Prep-Plan <span id="prepCount" class="badge"></span></summary>
@@ -98,6 +104,14 @@
   </div>
 </div>
 </section>
+<dialog id="eventBriefDialog" aria-labelledby="eventBriefTitle">
+ <div class="row"><h2 id="eventBriefTitle">Event-Briefing</h2><button id="eventBriefClose" type="button" class="small">Schließen</button></div>
+ <p class="hint">Kontaktdaten und interne Importnotizen werden nicht übernommen. Es wird nichts verschickt.</p>
+ <label id="eventBriefDietaryLabel" class="prep-filter" hidden><input id="eventBriefDietary" type="checkbox"> Sonderkost in den Text aufnehmen</label>
+ <label>Vorschau<textarea id="eventBriefText" readonly rows="9"></textarea></label>
+ <button id="eventBriefCopy" type="button" class="primary">Text kopieren</button>
+ <p id="eventBriefFeedback" aria-live="polite"></p>
+</dialog>
 <dialog id="eventPrintDialog" aria-labelledby="eventPrintTitle">
   <div class="row"><h2 id="eventPrintTitle">Prep-Zettel</h2><button id="eventPrintClose" type="button" class="small">Schließen</button></div>
   <label>Posten<select id="eventPrintStation"></select></label>
@@ -105,4 +119,4 @@
   <button id="eventPrintGo" class="primary" type="button">Drucken / als PDF speichern</button>
 </dialog>
 </div><article id="eventPrintSheet" hidden></article>
-<script src="shopping-core.js"></script><script src="plan-delta.js"></script><script src="print-sheet.js"></script><script src="recipe-import.js"></script><script src="shopping-csv.js"></script><script src="app.js"></script><script src="v11.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script></body></html>
+<script src="shopping-core.js"></script><script src="plan-delta.js"></script><script src="print-sheet.js"></script><script src="recipe-import.js"></script><script src="shopping-csv.js"></script><script src="event-brief.js"></script><script src="app.js"></script><script src="v11.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script></body></html>

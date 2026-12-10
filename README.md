@@ -63,3 +63,15 @@ Warnhinweise werden übernommen. Die CSV nutzt Semikolon, Dezimalkomma und
 UTF-8, damit sie sich in gängigen deutschsprachigen Tabellenprogrammen öffnen
 lässt.
 Mobiler Ablauf für V11.5–11.7: `node tests/kitchen-updates.browser.cjs`.
+
+## Event-Briefing und Suche (V11.8)
+
+**Events suchen** filtert die gewählte Ansicht nach Name, Ort oder Datum.
+Beim Bearbeiten eines Events lassen sich Ort, Sonderkost und Hinweise fürs
+Team direkt erfassen. **Briefing** erzeugt aus dem gespeicherten Stand einen
+Text mit Eventdaten, Menü, Prep-Fortschritt und offenen Event-Checks.
+Kontaktdaten und interne Importnotizen werden nicht übernommen; Sonderkost
+ist standardmäßig aus und kann in der Vorschau bewusst ergänzt werden.
+Es wird nichts verschickt. Ist Kopieren nicht erlaubt, lässt sich der
+markierte Text von Hand kopieren.
+Mobiler Ablauf: `node tests/event-brief.browser.cjs`.

@@ -497,7 +497,8 @@ function eventDraft(old){
   }
   const service=$("eservice").value||legacyEventService;
   return {n:$("en").value.trim(),date:$("ed").value,p:+$("ep").value,ds:[...new Set(ds)],
-    meta:{...old?.meta,service,unassignedDishes}};
+    meta:{...old?.meta,service,unassignedDishes,
+      location:$("eventLocation").value.trim(),allergies:$("eventDietary").value.trim(),teamNotes:$("eventTeamNotes").value.trim()}};
 }
 $("previewEventChanges").onclick=()=>{
   const old=S.e.find(e=>e.id===editE),candidate=eventDraft(old),out=$("eventChangePreview");
@@ -551,10 +552,61 @@ $("eventPrintGo").onclick=()=>{
   window.print();
 };
 
-function renderEvents(){let view=$("eventView")?.value||"upcoming",t=todayISO(),eventList=S.e.filter(e=>view==="all"||(view==="upcoming"?e.date>=t:e.date<t));$("eventChoices").innerHTML=S.d.length?S.d.map(d=>`<label class=task><input class=dishPick type=checkbox value="${d.id}"><span><b>${esc(d.n)}</b><div class=help>${d.c.length} Komponenten</div></span></label>`).join(""):"<div class=warn>Erst ein Gericht anlegen.</div>";$("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eprint data-id="${esc(e.id)}">Prep-Zettel</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div>
+let briefEventId=null;
+function refreshEventBrief(){
+  const event=S.e.find(e=>e.id===briefEventId);
+  if(!event)return;
+  const prep=prepForEvent(event),done=new Set(S.prepDone);
+  $("eventBriefText").value=CCEventBrief.compose({
+    name:event.n,date:new Date(event.date+"T12:00:00").toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit",year:"numeric"}),
+    pax:event.p,service:event.meta?.service,location:event.meta?.location,dietary:event.meta?.allergies,teamNotes:event.meta?.teamNotes,
+    dishes:event.ds.map(id=>S.d.find(d=>d.id===id)?.n).filter(Boolean),
+    openCount:eventWarnings(event).length,prepDone:prep.filter(x=>done.has(x.key)).length,prepTotal:prep.length
+  },$("eventBriefDietary").checked);
+  $("eventBriefFeedback").textContent="";
+}
+function openEventBrief(id){
+  const event=S.e.find(e=>e.id===id);
+  if(!event)return;
+  briefEventId=id;
+  $("eventBriefDietary").checked=false;
+  $("eventBriefDietaryLabel").hidden=!event.meta?.allergies;
+  refreshEventBrief();
+  $("eventBriefDialog").showModal();
+}
+$("eventBriefDietary").onchange=refreshEventBrief;
+$("eventBriefClose").onclick=()=>$("eventBriefDialog").close();
+$("eventBriefCopy").onclick=async()=>{
+  const area=$("eventBriefText"),id=briefEventId;
+  try{
+    await navigator.clipboard.writeText(area.value);
+    if(id===briefEventId&&$("eventBriefDialog").open)$("eventBriefFeedback").textContent="Text kopiert.";
+  }catch{
+    if(id!==briefEventId||!$("eventBriefDialog").open)return;
+    area.focus();area.select();area.setSelectionRange(0,area.value.length);
+    $("eventBriefFeedback").textContent="Text markiert. Du kannst ihn jetzt manuell kopieren.";
+  }
+};
+function fillEventDetails(meta={}){
+  $("eventLocation").value=meta?.location||"";
+  $("eventDietary").value=meta?.allergies||"";
+  $("eventTeamNotes").value=meta?.teamNotes||"";
+  $("eventExtra").open=false;
+}
+
+function renderEvents(){
+  const checked=new Set($$(".dishPick:checked").map(input=>input.value));
+  $("eventChoices").innerHTML=S.d.length?S.d.map(d=>`<label class=task><input class=dishPick type=checkbox value="${d.id}"><span><b>${esc(d.n)}</b><div class=help>${d.c.length} Komponenten</div></span></label>`).join("") :"<div class=warn>Erst ein Gericht anlegen.</div>";
+  $$(".dishPick").forEach(input=>input.checked=checked.has(input.value));
+  renderEventCards();
+}
+function renderEventCards(){
+  const view=$("eventView").value,t=todayISO(),query=$("eventSearch").value.trim();
+  const eventList=S.e.filter(e=>(view==="all"||(view==="upcoming"?e.date>=t:e.date<t))&&CCEventBrief.matches(e,query));
+  $("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eprint data-id="${esc(e.id)}">Prep-Zettel</button><button class=ebrief data-id="${esc(e.id)}">Briefing</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div>
 ${eventWarnings(e).length?`<p class="warn event-check-tag">Event-Check: ${eventWarnings(e).length} offene Hinweise</p>`:""}
 ${e.planChange?`<details class="event-changes"><summary>Letzte Mengenänderung</summary>${renderPlanDiff(e.planChange,"Vorher → nachher")}</details>`:""}
-</div>`).join(""):"<div class=card>Noch keine Events.</div>";$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eprint").forEach(b=>b.onclick=()=>openEventPrint(b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
+</div>`).join("") :`<div class=card>${query?"Keine passenden Events. Prüfe Suche und Eventanzeige.":"Keine Events in dieser Ansicht."}</div>`;$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eprint").forEach(b=>b.onclick=()=>openEventPrint(b.dataset.id));$$(".ebrief").forEach(b=>b.onclick=()=>openEventBrief(b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
 let legacyEventService="";
 function fillEventService(value){
   const raw=typeof value==="string"?value:"";
@@ -572,8 +624,8 @@ $("eservice").oninput=()=>{
 };
 $("clearEventService").onclick=()=>{fillEventService("");$("eservice").focus();};
 
-function startEventEdit(id){let e=S.e.find(x=>x.id===id);if(!e)return;editE=id;$("en").value=e.n;$("ed").value=e.date;$("ep").value=e.p;fillEventService(e.meta?.service);renderPendingDishes(pendingDishes(e));$("previewEventChanges").hidden=false;$("eventChangePreview").hidden=true;$$(".dishPick").forEach(x=>x.checked=e.ds.includes(x.value));$("eventTitle").textContent="Event bearbeiten";$("eventBannerText").textContent="Bearbeitungsmodus: "+e.n;$("eventBanner").classList.add("on");$("saveEvent").textContent="Änderungen speichern";nav("events")}
-function cancelEvent(){editE=null;$("eventStatus").textContent="";$("en").value="";$("ed").value="";$("ep").value=100;fillEventService("");renderPendingDishes([]);$("previewEventChanges").hidden=true;$("eventChangePreview").hidden=true;$$(".dishPick").forEach(x=>x.checked=false);$("eventTitle").textContent="Neues Event";$("eventBanner").classList.remove("on");$("saveEvent").textContent="Event speichern"}$("cancelEvent").onclick=cancelEvent;
+function startEventEdit(id){let e=S.e.find(x=>x.id===id);if(!e)return;editE=id;$("en").value=e.n;$("ed").value=e.date;$("ep").value=e.p;fillEventService(e.meta?.service);fillEventDetails(e.meta);renderPendingDishes(pendingDishes(e));$("previewEventChanges").hidden=false;$("eventChangePreview").hidden=true;$$(".dishPick").forEach(x=>x.checked=e.ds.includes(x.value));$("eventTitle").textContent="Event bearbeiten";$("eventBannerText").textContent="Bearbeitungsmodus: "+e.n;$("eventBanner").classList.add("on");$("saveEvent").textContent="Änderungen speichern";nav("events")}
+function cancelEvent(){editE=null;$("eventStatus").textContent="";$("en").value="";$("ed").value="";$("ep").value=100;fillEventService("");fillEventDetails();renderPendingDishes([]);$("previewEventChanges").hidden=true;$("eventChangePreview").hidden=true;$$(".dishPick").forEach(x=>x.checked=false);$("eventTitle").textContent="Neues Event";$("eventBanner").classList.remove("on");$("saveEvent").textContent="Event speichern"}$("cancelEvent").onclick=cancelEvent;
 $("saveEvent").onclick=async()=>{
   const index=S.e.findIndex(e=>e.id===editE),old=S.e[index],candidate=eventDraft(old);
   const {n,date,p,ds}=candidate;
@@ -926,4 +978,4 @@ $("exportBtn").onclick=()=>{let b=new Blob([JSON.stringify(S,null,2)],{type:"app
 $("importFile").onchange=e=>{let f=e.target.files?.[0];if(!f)return;let r=new FileReader;r.onload=async()=>{try{let d=JSON.parse(String(r.result||"{}"));normalizeState(d);editingStockKey=null;$("stockName").value="";$("stockAmount").value="";$("stockStatus").textContent="";await save();renderAll()}catch{alert("Backup ungültig")}};r.readAsText(f)}
 $("prodEvent").onchange=renderProduction;$("shopEvent").onchange=renderShopping;$("prodRange").onchange=renderProduction;$("prodStation").onchange=renderProduction;$("shopRange").onchange=renderShopping;$("shopSort").onchange=renderShopping;$("stationFilter").onchange=renderStations;$("stationRange").onchange=renderStations;
 function renderAll(){prunePrepDone();renderToday();renderEvents();renderProduction();renderShopping();renderRecipes();renderDishes();renderStations()}(async()=>{await load();if(!S.r.length){seedPlaceholderRecipes();await save()}renderAll()})();
-$("recipeSearch").oninput=renderRecipes;$("dishSearch").oninput=renderDishes;$("eventView").onchange=renderEvents;
+$("recipeSearch").oninput=renderRecipes;$("dishSearch").oninput=renderDishes;$("eventView").onchange=renderEventCards;$("eventSearch").oninput=renderEventCards;
