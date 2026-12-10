@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id),$$=s=>[...document.querySelectorAll(s)],uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2),fmt=n=>Number(n).toLocaleString("de-DE",{maximumFractionDigits:2}),esc=s=>String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const {cleanIngredientName,normalizeUnit:normUnit,normalizeAmount:norm,canonicalIngredient:canon,aggregateIngredients,calculatePurchase,normalizeStock,deductStock}=CCShopping;
-let S={r:[],d:[],e:[],x:[],shop:[],prepDone:[],stock:[],useStock:false},editR=null,editD=null,editE=null;
+let S={r:[],d:[],e:[],x:[],shop:[],prepDone:[],stock:[],useStock:false,prices:[]},editR=null,editD=null,editE=null;
 async function db(){return new Promise((a,b)=>{let q=indexedDB.open("CC",1);q.onupgradeneeded=()=>{if(!q.result.objectStoreNames.contains("s"))q.result.createObjectStore("s")};q.onsuccess=()=>a(q.result);q.onerror=()=>b(q.error)})}
 function normalizeShopKey(key){
   const parts=String(key||"").split("|");
@@ -17,6 +17,7 @@ function normalizeState(next=S){
     e:Array.isArray(source.e)?source.e:[],x:Array.isArray(source.x)?source.x:[],
     shop:Array.isArray(source.shop)?source.shop:[],
     stock:normalizeStock(source.stock),useStock:source.useStock===true,
+    prices:CCShoppingPrices.normalizePrices(source.prices),
     prepDone:Array.isArray(source.prepDone)?[...new Set(source.prepDone.filter(k=>typeof k==="string"))]:[]
   };
   S.e.forEach(e=>{e.ds=Array.isArray(e.ds)?[...new Set(e.ds)]:[];});
@@ -731,6 +732,62 @@ function purchaseRowAmount(i){
   return {amount,purchase,primaryAmount:purchase.kind==="packed"?purchase.ordered:amount,
     primaryUnit:purchase.kind==="packed"?purchase.need.u:i.u};
 }
+let editingPrice=null;
+const money=new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"});
+const moneyText=cents=>money.format(cents/100);
+function decimal(text,precision=8){
+  const value=text.trim(),match=new RegExp("^\\d+(?:[.,]\\d{1,"+precision+"})?$").test(value);
+  return match?Number(value.replace(",",".")):NaN;
+}
+function resetPriceForm(){
+  editingPrice=null;
+  $("priceName").value="";$("priceAmount").value="";$("priceQuantity").value="";
+  $("priceStatus").textContent="";$("cancelPrice").hidden=true;
+}
+$("cancelPrice").onclick=resetPriceForm;
+function renderPrices(){
+  const out=$("priceOut");
+  out.innerHTML=S.prices.length?S.prices.map((row,index)=>`<div class="stock-row"><b>${esc(row.name)}</b><span>${esc(moneyText(row.cents))} / ${esc(stockFmt(row.quantity))} ${esc(row.unit)}</span>
+    <button class="small price-edit" type="button" data-index="${index}">Bearbeiten</button>
+    <button class="small price-remove" type="button" data-index="${index}">Entfernen</button></div>`).join(""):'<p class="help">Noch keine Gebindepreise hinterlegt.</p>';
+  out.querySelectorAll(".price-edit").forEach(button=>button.onclick=()=>{
+    const row=S.prices[Number(button.dataset.index)];if(!row)return;
+    editingPrice=CCShoppingPrices.priceKey(row);
+    $("priceName").value=row.name;$("priceAmount").value=(row.cents/100).toFixed(2).replace(".",",");
+    $("priceQuantity").value=row.quantity;$("priceUnit").value=row.unit;
+    $("priceStatus").textContent="";$("cancelPrice").hidden=false;$("priceAmount").focus();
+  });
+  out.querySelectorAll(".price-remove").forEach(button=>button.onclick=async()=>{
+    const index=Number(button.dataset.index),row=S.prices[index];if(!row)return;
+    if(editingPrice===CCShoppingPrices.priceKey(row))resetPriceForm();
+    S.prices=S.prices.filter((_,i)=>i!==index);
+    renderShopping();await save();
+  });
+}
+$("savePrice").onclick=async()=>{
+  const cents=Math.round(decimal($("priceAmount").value,2)*100);
+  const [row]=CCShoppingPrices.normalizePrices([{name:$("priceName").value,quantity:decimal($("priceQuantity").value),unit:$("priceUnit").value,cents}]);
+  if(!row){$("priceStatus").innerHTML='<p class="err">Zutat, positive Menge und einen gültigen Preis (maximal zwei Nachkommastellen) eingeben.</p>';return;}
+  S.prices=CCShoppingPrices.normalizePrices([...S.prices.filter(item=>CCShoppingPrices.priceKey(item)!==editingPrice),row]);
+  resetPriceForm();$("priceStatus").textContent="Preis gespeichert.";
+  renderShopping();await save();
+};
+function renderBudget(items,scope,events){
+  const budget=$("shoppingBudget");
+  budget.hidden=!items.length;
+  if(!items.length){budget.replaceChildren();return;}
+  const values=items.map(i=>CCShoppingPrices.estimate(i,shopRowPlan(i,scope),S.prices));
+  const missing=values.filter(x=>x.cents===null).length;
+  const total=values.reduce((sum,x)=>sum+(x.cents??0),0);
+  const warnings=events.some(e=>eventWarnings(e).length);
+  const partial=missing||warnings;
+  budget.innerHTML=`<div class="stationHead"><h3>${partial?"Bekannte Einkaufskosten":"Geschätzte Einkaufskosten"}</h3>
+    <strong>${values.length===missing?"Noch keine Summe":Number.isSafeInteger(total)?esc(moneyText(total)):"Summe prüfen"}</strong></div>
+    ${missing?`<p class="help">${missing===1?"1 Position ohne passenden Preis":missing+" Positionen ohne passenden Preis"}. Offene Beträge sind nicht in der Summe.</p>`:""}
+    ${warnings?'<p class="help">Unvollständiger Event-Plan: offene Positionen können weitere Kosten verursachen.</p>':""}
+    <p class="help">Schätzung für die gewählte Liste; Häkchen ändern die Summe nicht.</p>`;
+}
+
 function shopRowPlan(i,scope){
   const gross=roundDisplayAmount(i.a,i.u);
   const {used,rest}=S.useStock?deductStock({...i,a:gross},S.stock):{used:0,rest:gross};
@@ -755,10 +812,11 @@ $("exportShopping").onclick=()=>{
   const rows=items.map(i=>{
     const row=shopRowPlan(i,scope);
     const conflict=!row.covered&&row.purchase.kind==="conflict";
+    const cost=CCShoppingPrices.estimate(i,row,S.prices);
     const note=[warning,conflict?"Gebinde prüfen.":"",(!row.covered&&row.purchase.kind==="packed")?`${row.purchase.packs} × ${stockFmt(row.purchase.pack.amount)} ${row.purchase.pack.unit}`:""].filter(Boolean).join(" ");
     return {scope:label,name:i.name,amount:row.primaryAmount,unit:row.primaryUnit,
       action:row.covered?"Im Vorrat":conflict?"Gebinde prüfen":row.purchase.kind==="packed"?"Bestellen":"Bedarf",
-      category:i.cat,gross:row.gross,stock:row.used,checked:row.covered?"":row.checked?"Ja":"Nein",note};
+      category:i.cat,gross:row.gross,stock:row.used,checked:row.covered?"":row.checked?"Ja":"Nein",note,cost:cost.cents==null?"":cost.cents/100};
   });
   const url=URL.createObjectURL(new Blob([CCShoppingCSV.serialize(rows)],{type:"text/csv;charset=utf-8"}));
   const link=document.createElement("a");
@@ -770,7 +828,7 @@ $("exportShopping").onclick=()=>{
 
 function renderShopping(){
   const {events,scope,items:a}=stockShoppingView();
-  renderEventWarnings("shoppingCheck",events);renderStock();
+  renderEventWarnings("shoppingCheck",events);renderStock();renderPrices();renderBudget(a,scope,events);
   $("exportShopping").disabled=!a.length;
   if(!a.length){$("shoppingOut").innerHTML="Kein Einkaufsbedarf.";S.shop=S.shop.filter(k=>!k.startsWith(`${scope}|`));save();return}
   const activeKeys=[];
@@ -792,7 +850,8 @@ function renderShopping(){
     }
     if(!covered)activeKeys.push(key);
     const indicator=covered?'<span class="stock-covered" aria-label="Vorrat reicht">✓</span>':`<input class=scheck data-k="${esc(key)}" type=checkbox ${checked?"checked":""}>`;
-    return`<label class="shopline${warning?" shopline-warning":""}">${indicator}<span class=shopbody><b>${esc(i.name)}</b>${details.length?`<span class="help shopmeta">${details.map(esc).join(" · ")}</span>`:""}</span><span class=shopqty><b>${fmt(primaryAmount)} ${esc(primaryUnit)}</b><small>${action}</small></span></label>`;
+    const cost=CCShoppingPrices.estimate(i,{covered,purchase,primaryAmount,primaryUnit},S.prices);
+    return`<label class="shopline${warning?" shopline-warning":""}">${indicator}<span class=shopbody><b>${esc(i.name)}</b>${details.length?`<span class="help shopmeta">${details.map(esc).join(" · ")}</span>`:""}</span><span class=shopqty><b>${fmt(primaryAmount)} ${esc(primaryUnit)}</b><small>${action}</small><small class="shopcost">${cost.cents===null?esc(cost.reason):esc(moneyText(cost.cents))}</small></span></label>`;
   };
   if($("shopSort").value==="alpha")$("shoppingOut").innerHTML=a.map(line).join("");
   else{let by={};a.forEach(i=>(by[i.cat]??=[]).push(i));$("shoppingOut").innerHTML=Object.entries(by).map(([c,v])=>`<div class=category><h3>${esc(c)}</h3>${v.map(line).join("")}</div>`).join("")}
@@ -975,7 +1034,7 @@ $("createFunctionEvent").onclick=async()=>{
   nav("events");
 };
 $("exportBtn").onclick=()=>{let b=new Blob([JSON.stringify(S,null,2)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="CateringCompanion_Backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
-$("importFile").onchange=e=>{let f=e.target.files?.[0];if(!f)return;let r=new FileReader;r.onload=async()=>{try{let d=JSON.parse(String(r.result||"{}"));normalizeState(d);editingStockKey=null;$("stockName").value="";$("stockAmount").value="";$("stockStatus").textContent="";await save();renderAll()}catch{alert("Backup ungültig")}};r.readAsText(f)}
+$("importFile").onchange=e=>{let f=e.target.files?.[0];if(!f)return;let r=new FileReader;r.onload=async()=>{try{let d=JSON.parse(String(r.result||"{}"));normalizeState(d);resetPriceForm();editingStockKey=null;$("stockName").value="";$("stockAmount").value="";$("stockStatus").textContent="";await save();renderAll()}catch{alert("Backup ungültig")}};r.readAsText(f)}
 $("prodEvent").onchange=renderProduction;$("shopEvent").onchange=renderShopping;$("prodRange").onchange=renderProduction;$("prodStation").onchange=renderProduction;$("shopRange").onchange=renderShopping;$("shopSort").onchange=renderShopping;$("stationFilter").onchange=renderStations;$("stationRange").onchange=renderStations;
 function renderAll(){prunePrepDone();renderToday();renderEvents();renderProduction();renderShopping();renderRecipes();renderDishes();renderStations()}(async()=>{await load();if(!S.r.length){seedPlaceholderRecipes();await save()}renderAll()})();
 $("recipeSearch").oninput=renderRecipes;$("dishSearch").oninput=renderDishes;$("eventView").onchange=renderEventCards;$("eventSearch").oninput=renderEventCards;
