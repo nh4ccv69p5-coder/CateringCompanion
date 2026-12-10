@@ -72,6 +72,41 @@ function seedPlaceholderRecipes(){
 async function save(){let d=await db();return new Promise(a=>{let t=d.transaction("s","readwrite");t.objectStore("s").put(S,"m");t.oncomplete=a})}
 const localISO=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`,todayISO=()=>localISO(new Date());
 function addDays(s,n){let d=new Date(s+"T12:00:00");d.setDate(d.getDate()+n);return localISO(d)}function dayLabel(s){let t=todayISO();if(s===t)return"Heute";if(s===addDays(t,1))return"Morgen";return new Date(s+"T12:00:00").toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit"})}
+let pendingRecipeImport=[];
+function resetQuickRecipeImport(){
+  pendingRecipeImport=[];
+  $("recipeImportText").value="";
+  $("applyRecipeImport").disabled=true;
+  $("recipeImportOut").replaceChildren();
+  $("recipeQuickImport").open=false;
+}
+$("recipeImportText").oninput=()=>{
+  pendingRecipeImport=[];
+  $("applyRecipeImport").disabled=true;
+  $("recipeImportOut").replaceChildren();
+};
+$("reviewRecipeImport").onclick=()=>{
+  const {items,skipped}=CCRecipeImport.parse($("recipeImportText").value);
+  pendingRecipeImport=items;
+  $("applyRecipeImport").disabled=!items.length;
+  $("recipeImportOut").innerHTML=
+    (items.length?`<p class="ok">${items.length} erkannt. Vor dem Anhängen prüfen:</p><ul>${items.map(row=>`<li>${esc(row.name)} · ${esc(row.amount.toLocaleString("de-DE",{maximumFractionDigits:8}))} ${esc(row.unit)}</li>`).join("")}</ul>`:'<p class="help">Keine eindeutigen Zutaten erkannt.</p>')+
+    (skipped.length?`<p class="warn">Nicht übernommen, bitte bei Bedarf von Hand ergänzen:</p><ul>${skipped.map(line=>`<li>${esc(line)}</li>`).join("")}</ul>`:"");
+};
+$("applyRecipeImport").onclick=()=>{
+  if(!pendingRecipeImport.length)return;
+  const output=$("ring"),rows=pendingRecipeImport.map(row=>`${row.name} | ${row.amount} | ${row.unit}`);
+  output.value=[output.value.trimEnd(),...rows].filter(Boolean).join("\n");
+  $("recipeImportText").value="";
+  pendingRecipeImport=[];
+  $("applyRecipeImport").disabled=true;
+  const feedback=document.createElement("p");
+  feedback.className="ok";
+  feedback.textContent=`${rows.length} Zutaten angehängt. Rezept danach speichern.`;
+  $("recipeImportOut").prepend(feedback);
+  output.focus({preventScroll:true});
+};
+
 function parseIng(t){
   return t.split(/\r?\n/).map(l=>{
     let p=l.split("|").map(x=>x.trim());

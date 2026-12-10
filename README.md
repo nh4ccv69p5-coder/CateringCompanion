@@ -38,3 +38,10 @@ Test dafür: `node tests/today-prep.browser.cjs`.
 
 Neue Tests: `node --test tests/*.test.js` und auf dem lokalen Server
 `node tests/event-optimizations.browser.cjs`.
+
+## Rezept-Schnellimport (V11.5)
+
+Unter **Mehr → Rezepte → Zutaten aus Text übernehmen** eine Liste einfügen,
+die Vorschau prüfen und erkannte Zeilen anhängen. Vorhandene Zutaten bleiben
+stehen. Uneindeutige Zeilen werden separat angezeigt; gespeichert wird erst
+über **Rezept speichern**. Der Import liest Text, keine Fotos oder PDFs.

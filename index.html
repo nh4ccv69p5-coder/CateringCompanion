@@ -1,5 +1,5 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V11.4</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
-<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V11.4</span></header>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V11.5</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
+<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V11.5</span></header>
 <nav id="nav"><button class="on" data-p="today">Heute</button><button data-p="events">Events</button><button data-p="production">Produktion</button><button data-p="shopping">Einkauf</button><button data-p="more">Mehr</button></nav>
 
 <section id="today" class="page on"><div class="hero"><small>PRODUKTIONSCOCKPIT</small><h2 id="todayTitle">Heute</h2><p>Was wirklich ansteht – nach Posten sortiert.</p><div id="stats" class="stats"></div></div>
@@ -33,7 +33,14 @@
 
 <div id="sub-recipes" class="sub on"><div class="card"><div id="recipeBanner" class="banner"><span id="recipeBannerText"></span><button id="cancelRecipe" class="small">Abbrechen</button></div><h3 id="recipeTitle">Neues Rezept</h3><div class="g2"><label>Rezeptname<input id="rn" placeholder="Kartoffelpüree"></label><label>Posten<input id="rst" placeholder="Entremetier"></label></div><div class="g3"><label>Grundausbeute<input id="ry" type="number" value="10" step=".01"></label><label>Einheit<select id="ru"><option value="kg">kg</option><option value="l">Liter</option><option value="stk">Stück</option><option value="pax">Pax</option></select></label><label>Entspricht Pax<input id="rp" type="number" placeholder="40"></label></div><div class="g2"><label>Prep-Tage vorher<input id="rpd" type="number" value="1"></label><label>Aktive Zeit / Charge (Min.)<input id="ractive" type="number" value="30"></label></div>
 <div class="g3"><label>Gar-/Wartezeit / Charge (Min.)<input id="rpassive" type="number" value="0"></label><label>Puffer %<input id="rbuf" type="number" value="0" step=".1"></label><label>Verschnitt %<input id="rwaste" type="number" value="0" step=".1"></label></div>
-<label style="display:flex;align-items:center;gap:8px;margin:8px 0 12px"><input id="rround" type="checkbox" style="width:auto"> Auf volle Charge runden</label><label>Zutaten<textarea id="ring" placeholder="Kartoffeln | 8 | kg | Gemüse & Obst | 10 | kg&#10;Butter | 800 | g | Molkerei | 2,5 | kg"></textarea></label><p class="hint">Format: Zutat | Menge | Einheit | Kategorie | Gebindegröße | Gebindeeinheit. Die letzten 3 Angaben sind optional.</p><fieldset class="prep-editor"><legend>Prep-Schritte (optional)</legend>
+<label style="display:flex;align-items:center;gap:8px;margin:8px 0 12px"><input id="rround" type="checkbox" style="width:auto"> Auf volle Charge runden</label><details id="recipeQuickImport" class="recipe-quick-import">
+  <summary>Zutaten aus Text übernehmen</summary>
+  <p class="hint">Eine Zutat pro Zeile, z. B. „125 g Butter“, „Mehl 250 g“ oder „4 Eier“.</p>
+  <label>Rezepttext<textarea id="recipeImportText" placeholder="125 g Butter&#10;Mehl 250 g&#10;4 Eier"></textarea></label>
+  <div class="toolbar"><button id="reviewRecipeImport" type="button" class="small">Vorschau</button>
+    <button id="applyRecipeImport" type="button" class="small" disabled>Zutaten anhängen</button></div>
+  <div id="recipeImportOut" aria-live="polite"></div>
+</details><label>Zutaten<textarea id="ring" placeholder="Kartoffeln | 8 | kg | Gemüse & Obst | 10 | kg&#10;Butter | 800 | g | Molkerei | 2,5 | kg"></textarea></label><p class="hint">Format: Zutat | Menge | Einheit | Kategorie | Gebindegröße | Gebindeeinheit. Die letzten 3 Angaben sind optional.</p><fieldset class="prep-editor"><legend>Prep-Schritte (optional)</legend>
   <p class="hint">Diese Schritte erscheinen automatisch bei jedem Event mit diesem Rezept.</p>
   <div id="recipePrepRows"></div>
   <button id="addRecipePrep" type="button" class="small">+ Schritt hinzufügen</button>
@@ -90,4 +97,4 @@
   <button id="eventPrintGo" class="primary" type="button">Drucken / als PDF speichern</button>
 </dialog>
 </div><article id="eventPrintSheet" hidden></article>
-<script src="shopping-core.js"></script><script src="plan-delta.js"></script><script src="print-sheet.js"></script><script src="app.js"></script><script src="v11.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script></body></html>
+<script src="shopping-core.js"></script><script src="plan-delta.js"></script><script src="print-sheet.js"></script><script src="recipe-import.js"></script><script src="app.js"></script><script src="v11.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script></body></html>
