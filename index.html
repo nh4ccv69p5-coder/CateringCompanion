@@ -1,5 +1,5 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V11.8</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
-<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V11.8</span></header>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V11.9</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
+<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V11.9</span></header>
 <nav id="nav"><button class="on" data-p="today">Heute</button><button data-p="events">Events</button><button data-p="production">Produktion</button><button data-p="shopping">Einkauf</button><button data-p="more">Mehr</button></nav>
 
 <section id="today" class="page on"><div class="hero"><small>PRODUKTIONSCOCKPIT</small><h2 id="todayTitle">Heute</h2><p>Was wirklich ansteht – nach Posten sortiert.</p><div id="stats" class="stats"></div></div>
@@ -41,7 +41,17 @@
  <label>Einheit<select id="stockUnit"><option>kg</option><option>g</option><option>l</option><option>ml</option><option value="stk">Stück</option></select></label></div>
  <button id="saveStock" type="button" class="small">Vorrat setzen</button>
  <div id="stockStatus" aria-live="polite"></div><div id="stockOut"></div>
-</details><label class="prep-filter"><input id="useStock" type="checkbox"> Vorrat abziehen</label><div id="shoppingCheck" hidden></div><div class="toolbar"><button id="exportShopping" class="small" type="button" disabled>Einkauf als CSV exportieren</button></div><div id="shoppingOut" class="card"></div></section>
+</details><label class="prep-filter"><input id="useStock" type="checkbox"> Vorrat abziehen</label><details class="card price-card" id="priceEditor">
+ <summary>Gebindepreise</summary>
+ <p class="hint">Preis für die ganze angegebene Menge, z. B. 8,90 € für 10 kg Kartoffeln. Bei loser Ware rechnet die App anteilig.</p>
+ <div class="g2"><label>Zutat<input id="priceName" placeholder="z. B. Kartoffeln"></label>
+ <label>Preis (€)<input id="priceAmount" inputmode="decimal" placeholder="8,90"></label>
+ <label>Preis für Menge<input id="priceQuantity" inputmode="decimal" placeholder="10"></label>
+ <label>Einheit<select id="priceUnit"><option>kg</option><option>g</option><option>l</option><option>ml</option><option value="stk">Stück</option></select></label></div>
+ <div class="toolbar"><button id="savePrice" type="button" class="small">Preis speichern</button>
+ <button id="cancelPrice" type="button" class="small" hidden>Bearbeiten abbrechen</button></div>
+ <div id="priceStatus" aria-live="polite"></div><div id="priceOut"></div>
+</details><div id="shoppingBudget" class="card" hidden aria-live="polite"></div><div id="shoppingCheck" hidden></div><div class="toolbar"><button id="exportShopping" class="small" type="button" disabled>Einkauf als CSV exportieren</button></div><div id="shoppingOut" class="card"></div></section>
 
 <section id="more" class="page"><div class="head"><h2>Mehr</h2><p>Stammdaten und Spezialansichten.</p></div><div class="subnav"><button class="on" data-s="recipes">Rezepte</button><button data-s="dishes">Gerichte</button><button data-s="stations">Posten</button><button data-s="function">Function</button></div>
 
@@ -119,4 +129,4 @@
   <button id="eventPrintGo" class="primary" type="button">Drucken / als PDF speichern</button>
 </dialog>
 </div><article id="eventPrintSheet" hidden></article>
-<script src="shopping-core.js"></script><script src="plan-delta.js"></script><script src="print-sheet.js"></script><script src="recipe-import.js"></script><script src="shopping-csv.js"></script><script src="event-brief.js"></script><script src="app.js"></script><script src="v11.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script></body></html>
+<script src="shopping-core.js"></script><script src="plan-delta.js"></script><script src="print-sheet.js"></script><script src="recipe-import.js"></script><script src="shopping-csv.js"></script><script src="event-brief.js"></script><script src="shopping-prices.js"></script><script src="app.js"></script><script src="v11.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script></body></html>

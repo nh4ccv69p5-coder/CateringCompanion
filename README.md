@@ -75,3 +75,14 @@ ist standardmäßig aus und kann in der Vorschau bewusst ergänzt werden.
 Es wird nichts verschickt. Ist Kopieren nicht erlaubt, lässt sich der
 markierte Text von Hand kopieren.
 Mobiler Ablauf: `node tests/event-brief.browser.cjs`.
+
+## Einkaufskosten (V11.9)
+
+In **Einkauf → Gebindepreise** die Menge und den Preis für diese Menge angeben,
+z. B. 10 kg Kartoffeln für 8,90 €. Bei Gebinden zählt die tatsächlich bestellte
+Packungszahl; bei loser Ware wird der Preis anteilig gerechnet. Wenn der
+Preis nicht zum Gebinde passt oder ein Event-Check offen ist, kennzeichnet
+die App die Summe als unvollständig. Der aktivierte Vorratsabzug wird vorher
+angewendet; abgehakte Zeilen bleiben im Budget. Preise werden lokal gespeichert
+und die berechenbaren Kosten stehen auch in der exportierten CSV.
+Mobiler Ablauf: `node tests/shopping-prices.browser.cjs`.
