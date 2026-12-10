@@ -126,7 +126,7 @@
 </div>
 </section>
 <dialog id="eventQuoteDialog" aria-labelledby="eventQuoteTitle">
- <div class="row"><h2 id="eventQuoteTitle">Angebotskalkulation</h2><button id="eventQuoteClose" type="button" class="small">Schließen</button></div>
+ <div class="row"><h2 id="eventQuoteTitle">Angebots<wbr>kalkulation</h2><button id="eventQuoteClose" type="button" class="small">Schließen</button></div>
  <p id="eventQuoteContext"></p>
  <p class="hint">Zutatenverbrauch inkl. Vorrat, ohne Gebindereste. Keine Steuerberechnung und kein Versand.</p>
  <div class="g2">
@@ -148,7 +148,7 @@
   <button id="offerSave" type="button" disabled>Angebotsstand speichern</button>
   <p id="offerStatus" aria-live="polite"></p>
   <div id="offerHistory"></div>
-  <section id="offerPreview" aria-label="PDF-Vorschau" hidden>
+  <section id="offerPreview" aria-label="PDF-Vorschau" tabindex="-1" hidden>
    <div id="offerPreviewBody"></div>
    <button id="offerPrint" type="button" class="primary">Drucken / als PDF speichern</button>
   </section>
@@ -169,4 +169,9 @@
   <button id="eventPrintGo" class="primary" type="button">Drucken / als PDF speichern</button>
 </dialog>
 </div><article id="eventPrintSheet" hidden></article><article id="offerPrintSheet" hidden></article>
+<dialog id="storageConflict" aria-labelledby="storageConflictTitle">
+ <h2 id="storageConflictTitle">Neuere Daten in einem anderen Tab</h2>
+ <p>Die Änderung hier wurde nicht gespeichert, damit der neuere Stand erhalten bleibt. Lade diesen Tab neu und wiederhole deine Änderung.</p>
+ <button id="reloadAfterConflict" class="primary" type="button" autofocus>Neu laden</button>
+</dialog>
 <script src="shopping-core.js"></script><script src="plan-delta.js"></script><script src="print-sheet.js"></script><script src="recipe-import.js"></script><script src="shopping-csv.js"></script><script src="event-brief.js"></script><script src="shopping-prices.js"></script><script src="event-quote.js"></script><script src="offer-snapshot.js"></script><script src="backup-check.js"></script><script src="pdf-text.js"></script><script src="app.js"></script><script src="v11.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script></body></html>

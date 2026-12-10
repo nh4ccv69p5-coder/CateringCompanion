@@ -47,6 +47,7 @@ async function readSaved(key){
 }
 async function load(){
   const saved=await readSaved("m");
+  lastSavedJSON=JSON.stringify(saved);
   S=normalizeState(saved??S);
   return !!saved;
 }
@@ -86,16 +87,42 @@ function seedPlaceholderRecipes(){
   ];
 }
 let dbWriteQueue=Promise.resolve();
+// Compare and replace in a single transaction: an older tab must not silently
+// overwrite offers, checkmarks or a backup imported in a newer tab.
+let lastSavedJSON,storageStale=false;
+class StorageConflict extends Error {}
+function flagStorageConflict(){
+  storageStale=true;
+  const dialog=$("storageConflict");
+  if(!dialog.open)dialog.showModal();
+}
+$("reloadAfterConflict").onclick=()=>location.reload();
+$("storageConflict").addEventListener("cancel",event=>event.preventDefault());
+window.addEventListener("unhandledrejection",event=>{
+  if(event.reason instanceof StorageConflict)event.preventDefault(); // already explained in the dialog
+});
 async function writeSavedNow(entries){
+  if(storageStale)throw new StorageConflict();
   const conn=await db();
   try{
     await new Promise((resolve,reject)=>{
-      const tx=conn.transaction("s","readwrite");
-      tx.oncomplete=resolve;
-      tx.onerror=tx.onabort=()=>reject(tx.error||new Error("Speichern fehlgeschlagen."));
-      const store=tx.objectStore("s");
-      try{entries.forEach(([key,value])=>store.put(value,key));}
-      catch(error){tx.abort();reject(error);}
+      const tx=conn.transaction("s","readwrite"),store=tx.objectStore("s");
+      const current=store.get("m");
+      let serialized,conflict=false;
+      tx.oncomplete=()=>{lastSavedJSON=serialized;resolve();};
+      tx.onabort=()=>{
+        if(conflict){flagStorageConflict();reject(new StorageConflict());}
+        else reject(tx.error||new Error("Speichern fehlgeschlagen."));
+      };
+      current.onsuccess=()=>{
+        try{
+          if(JSON.stringify(current.result)!==lastSavedJSON){conflict=true;tx.abort();return;}
+          for(const [key,value] of entries){
+            if(key==="m")serialized=JSON.stringify(value);
+            store.put(value,key);
+          }
+        }catch(error){tx.abort();reject(error);}
+      };
     });
   }finally{conn.close();}
 }
@@ -104,7 +131,10 @@ function writeSaved(entries){
   dbWriteQueue=operation.catch(()=>{});
   return operation;
 }
-async function save(){if(!backupBusy)return writeSaved([["m",S]]);}
+async function save(){
+  if(backupBusy)throw new Error("Ein Backup wird gerade übernommen.");
+  return writeSaved([["m",S]]);
+}
 const localISO=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`,todayISO=()=>localISO(new Date());
 function addDays(s,n){let d=new Date(s+"T12:00:00");d.setDate(d.getDate()+n);return localISO(d)}function dayLabel(s){let t=todayISO();if(s===t)return"Heute";if(s===addDays(t,1))return"Morgen";return new Date(s+"T12:00:00").toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit"})}
 let pendingRecipeImport=[];
@@ -603,7 +633,7 @@ function readQuote(){
     const raw=$(field.id).value.trim();
     const parsed=raw?decimal(raw,2):null;
     if(raw&&!Number.isFinite(parsed))valid=false;
-    input[field.key]=parsed===null?null:field.currency?Math.round(parsed*100):parsed;
+    input[field.key]=parsed===null?null:field.currency?decimalCents(raw):parsed;
   }
   const normalized=CCEventQuote.normalizeInputs(input);
   if(quoteFields.some(field=>input[field.key]!==normalized[field.key]))valid=false;
@@ -623,9 +653,12 @@ function refreshQuote(){
   if(!event)return;
   const {input,valid}=readQuote();
   const result=calculateQuote(event,input);
-  const canSaveOffer=valid&&!!captureOffer(event,result);
+  const canSaveOffer=valid&&result.complete&&result.offerTotalCents!==null;
   $("offerSave").disabled=offerBusy||!canSaveOffer;
   $("offerSaveHint").hidden=canSaveOffer;
+  $("offerSaveHint").textContent=valid&&result.complete&&input.markup!==null
+    ?"Der berechnete Angebotspreis ist zu groß. Bitte prüfe Kosten und Aufschlag."
+    :"Zum Speichern muss der Preisvorschlag vollständig sein. Aufschlag bei Bedarf auf 0 setzen.";
   const display=value=>value===null?"Offen":esc(moneyText(value));
   const parts=[
     [result.rows.some(row=>row.cents===null)?"Bekannter Zutatenverbrauch":"Zutatenverbrauch",result.ingredientsCents],["Arbeitszeit",result.laborCents],["Pauschalen",result.fixedCents],
@@ -650,7 +683,7 @@ function openEventQuote(id){
   const data=CCEventQuote.normalizeInputs(event.quote);
   for(const field of quoteFields){
     const value=data[field.key];
-    $(field.id).value=value===null?"":String(field.currency?value/100:value).replace(".",",");
+    $(field.id).value=value===null?"":field.currency?centsInputText(value):String(value).replace(".",",");
   }
   $("eventQuoteContext").textContent=`${event.n} · ${event.p} Pax`;
   $("eventQuoteStatus").textContent="";
@@ -669,9 +702,17 @@ $("eventQuoteClose").onclick=()=>$("eventQuoteDialog").close();
 $("eventQuoteSave").onclick=async()=>{
   const {input,valid}=readQuote(),id=quoteEventId,event=S.e.find(e=>e.id===id);
   if(!valid||!event)return;
+  const previous=event.quote;
   event.quote=input;
-  await save();
-  if(id===quoteEventId&&$("eventQuoteDialog").open)$("eventQuoteStatus").textContent="Kalkulation gespeichert.";
+  $("eventQuoteSave").disabled=true;
+  try{
+    await save();
+    if(id===quoteEventId&&$("eventQuoteDialog").open)$("eventQuoteStatus").textContent="Kalkulation gespeichert.";
+  }catch(error){
+    if(event.quote===input)event.quote=previous;
+    if(!(error instanceof StorageConflict)&&id===quoteEventId&&$("eventQuoteDialog").open)
+      $("eventQuoteStatus").textContent="Kalkulation konnte nicht gespeichert werden.";
+  }finally{if(id===quoteEventId)refreshQuote();}
 };
 
 let offerBusy=false;
@@ -697,6 +738,7 @@ function showOfferPreview(offer){
   $("offerPreviewBody").innerHTML=html;
   $("offerPrintSheet").innerHTML=html;
   $("offerPreview").hidden=false;
+  $("offerPreview").focus();
 }
 function renderOfferHistory(event){
   const target=$("offerHistory"),list=CCOfferSnapshot.list(event.offers).reverse();
@@ -716,7 +758,8 @@ $("offerSave").onclick=async()=>{
   $("offerSave").disabled=true;
   $("eventQuoteSave").disabled=true;
   $("eventQuoteClose").disabled=true;
-  const history=event.offers;
+  const history=event.offers,previousQuote=event.quote;
+  event.quote=input;
   event.offers=[...CCOfferSnapshot.list(history),offer];
   try{
     await save();
@@ -724,9 +767,10 @@ $("offerSave").onclick=async()=>{
     renderOfferHistory(event);
     showOfferPreview(offer);
     $("offerStatus").textContent=`Stand ${offer.version} gespeichert.`;
-  }catch{
+  }catch(error){
     event.offers=history;
-    $("offerStatus").textContent="Angebotsstand konnte nicht gespeichert werden. Bitte erneut versuchen.";
+    event.quote=previousQuote;
+    if(!(error instanceof StorageConflict))$("offerStatus").textContent="Angebotsstand konnte nicht gespeichert werden. Bitte erneut versuchen.";
   }finally{
     offerBusy=false;
     $("eventQuoteClose").disabled=false;
@@ -841,7 +885,7 @@ $("saveEvent").onclick=async()=>{
   renderAll();
 };
 async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie",planChange:undefined};delete c.offers;S.e.push(c);await save();renderAll();startEventEdit(c.id)}
-async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|")&&!k.startsWith("stock:"+eventScope(id)+"|"));await save();renderAll()}
+async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?${e.offers?.length?" Seine Angebotsstände werden ebenfalls gelöscht.":""}`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|")&&!k.startsWith("stock:"+eventScope(id)+"|"));await save();renderAll()}
 
 function renderProduction(){
   const {events}=renderEventFilter("prod");
@@ -928,7 +972,21 @@ function purchaseRowAmount(i){
 }
 let editingPrice=null;
 const money=new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"});
-const moneyText=cents=>money.format(cents/100);
+function moneyText(cents){
+  const value=BigInt(cents);
+  const fraction=(value%100n).toString().padStart(2,"0");
+  return money.formatToParts(value/100n).map(part=>part.type==="fraction"?fraction:part.value).join("");
+}
+function centsInputText(cents){
+  const value=BigInt(cents);
+  return value%100n?`${value/100n},${(value%100n).toString().padStart(2,"0").replace(/0$/u,"")}`:String(value/100n);
+}
+function decimalCents(text){
+  if(!/^\d+(?:[.,]\d{1,2})?$/u.test(text))return NaN;
+  const [whole,fraction=""]=text.split(/[.,]/u);
+  const value=Number(whole+fraction.padEnd(2,"0"));
+  return Number.isSafeInteger(value)?value:NaN;
+}
 function decimal(text,precision=8){
   const value=text.trim(),match=new RegExp("^\\d+(?:[.,]\\d{1,"+precision+"})?$").test(value);
   return match?Number(value.replace(",",".")):NaN;
@@ -947,7 +1005,7 @@ function renderPrices(){
   out.querySelectorAll(".price-edit").forEach(button=>button.onclick=()=>{
     const row=S.prices[Number(button.dataset.index)];if(!row)return;
     editingPrice=CCShoppingPrices.priceKey(row);
-    $("priceName").value=row.name;$("priceAmount").value=(row.cents/100).toFixed(2).replace(".",",");
+    $("priceName").value=row.name;$("priceAmount").value=centsInputText(row.cents);
     $("priceQuantity").value=row.quantity;$("priceUnit").value=row.unit;
     $("priceStatus").textContent="";$("cancelPrice").hidden=false;$("priceAmount").focus();
   });
@@ -959,7 +1017,7 @@ function renderPrices(){
   });
 }
 $("savePrice").onclick=async()=>{
-  const cents=Math.round(decimal($("priceAmount").value,2)*100);
+  const cents=decimalCents($("priceAmount").value.trim());
   const [row]=CCShoppingPrices.normalizePrices([{name:$("priceName").value,quantity:decimal($("priceQuantity").value),unit:$("priceUnit").value,cents}]);
   if(!row){$("priceStatus").innerHTML='<p class="err">Zutat, positive Menge und einen gültigen Preis (maximal zwei Nachkommastellen) eingeben.</p>';return;}
   S.prices=CCShoppingPrices.normalizePrices([...S.prices.filter(item=>CCShoppingPrices.priceKey(item)!==editingPrice),row]);
@@ -1300,14 +1358,14 @@ $("cancelBackup").onclick=()=>{
 $("applyBackup").onclick=async()=>{
   if(!pendingBackup||backupBusy)return;
   const replacement=pendingBackup,previous=S;
-  backupBusy=true;$("nav").inert=true;$("applyBackup").disabled=true;$("cancelBackup").disabled=true;$("importFile").disabled=true;
+  backupBusy=true;document.querySelector(".app").inert=true;$("applyBackup").disabled=true;$("cancelBackup").disabled=true;$("importFile").disabled=true;
   try{
     await writeSaved([["m",replacement],["before-restore",previous]]);
   }catch{
     backupStatus("Das Backup konnte nicht gespeichert werden. Deine Daten wurden nicht geändert.",true);
     return;
   }finally{
-    backupBusy=false;$("nav").inert=false;$("applyBackup").disabled=false;$("cancelBackup").disabled=false;$("importFile").disabled=false;
+    backupBusy=false;document.querySelector(".app").inert=false;$("applyBackup").disabled=false;$("cancelBackup").disabled=false;$("importFile").disabled=false;
   }
   S=replacement;
   closeBackupPreview();cancelEvent();cancelRecipe();cancelDish();resetPriceForm();

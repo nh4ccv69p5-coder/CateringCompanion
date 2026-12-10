@@ -5,7 +5,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(){
   const positive=value=>Number.isSafeInteger(value)&&value>0;
   const cents=value=>Number.isSafeInteger(value)&&value>=0;
-  const text=(value,max=400)=>typeof value==="string"?value.trim().slice(0,max):"";
+  const text=value=>typeof value==="string"?value.trim():"";
   function day(value){
     if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/u.test(value))return false;
     const d=new Date(value+"T00:00:00Z");
@@ -17,7 +17,7 @@
       !text(raw.title)||!Array.isArray(raw.menu)||!raw.menu.length||raw.menu.some(name=>!text(name)))return null;
     return {version:raw.version,title:text(raw.title),date:raw.date,savedOn:raw.savedOn,
       pax:raw.pax,perPaxCents:raw.perPaxCents,totalCents:raw.totalCents,
-      menu:raw.menu.map(name=>text(name)),note:text(raw.note,1200)};
+      menu:raw.menu.map(name=>text(name)),note:text(raw.note)};
   }
   function list(value){
     return Array.isArray(value)?value.map(clean).filter(Boolean).sort((a,b)=>a.version-b.version):[];

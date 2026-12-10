@@ -146,3 +146,10 @@ button:disabled{opacity:.55;cursor:not-allowed}
   #offerPrintSheet dl,#offerPrintSheet li{break-inside:avoid}
   #offerPrintSheet h3,#offerPrintSheet header{break-after:avoid}
 }
+
+#storageConflict{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);width:min(92vw,450px);padding:16px}
+#storageConflict h2{margin-top:0}
+#storageConflict::backdrop{background:#000b}
+#offerPreview:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#eventQuoteTitle{min-width:0;overflow-wrap:anywhere;font-size:clamp(16px,5.6vw,22px)}
+#eventQuoteClose{flex:none}

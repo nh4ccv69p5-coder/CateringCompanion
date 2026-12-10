@@ -121,3 +121,5 @@ keine Vorschau der vorherigen Datei zum Speichern angeboten.
 Im Event unter **Kalkulation** mit vollständig berechnetem Preisvorschlag **Angebotsstand speichern** wählen. Wenn kein Aufschlag gewünscht ist, 0 eintragen. Der Stand hält Menü, Preis und Gästezahl fest; Änderungen an Preisen oder am Event lassen alte Stände unverändert. Ein weiterer Klick speichert einen neuen Stand. Die gespeicherten Stände sind im Backup enthalten, werden aber beim Duplizieren eines Events nicht in die Kopie übernommen.
 
 Über **Vorschau** lässt sich jeder Stand separat **drucken / als PDF speichern**. Der Entwurf enthält nur die Angaben in der Vorschau, keine internen Kalkulationswerte, Kontaktdaten oder Teamnotizen. Steuern werden nicht berechnet; es wird nichts automatisch versendet.
+
+Beim Speichern eines Angebotsstands werden auch die aktuellen Kalkulationseingaben gespeichert. Ist in einem anderen Tab bereits ein neuerer Datenstand gespeichert, wird er nicht überschrieben; der ältere Tab zeigt einen Hinweis zum Neuladen.

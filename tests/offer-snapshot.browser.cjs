@@ -1,8 +1,8 @@
 const assert=require("node:assert/strict"),fs=require("node:fs/promises");
-const { chromium }=require("playwright");
+const { chromium,webkit }=require("playwright");
 
 (async()=>{
- const browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{});
+ const browser=process.env.CC_WEBKIT?await webkit.launch():await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{});
  try{
   const page=await browser.newPage({viewport:{width:320,height:780},isMobile:true,hasTouch:true,locale:"de-DE"});
   const errors=[];page.on("pageerror",error=>errors.push(error.message));page.setDefaultTimeout(5000);
@@ -49,7 +49,7 @@ const { chromium }=require("playwright");
   assert.equal(await page.evaluate(()=>window.printCalled),1);
   await page.emulateMedia({media:"print"});
   assert.equal(await $("#offerPrintSheet").isVisible(),true);assert.equal(await $(".app").isVisible(),false);
-  if(process.env.OFFER_PDF)await page.pdf({path:process.env.OFFER_PDF,preferCSSPageSize:true});
+  if(process.env.OFFER_PDF&&!process.env.CC_WEBKIT)await page.pdf({path:process.env.OFFER_PDF,preferCSSPageSize:true});
   await page.evaluate(()=>window.dispatchEvent(new Event("afterprint")));
   await page.emulateMedia({media:"screen"});assert.equal(await $("#offerPrintSheet").isVisible(),false);
   assert.equal(await $("#offerPreview").isVisible(),true);
