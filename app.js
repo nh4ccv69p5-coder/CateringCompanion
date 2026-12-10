@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id),$$=s=>[...document.querySelectorAll(s)],uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2),fmt=n=>Number(n).toLocaleString("de-DE",{maximumFractionDigits:2}),esc=s=>String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const {cleanIngredientName,normalizeUnit:normUnit,normalizeAmount:norm,canonicalIngredient:canon,aggregateIngredients,calculatePurchase}=CCShopping;
-let S={r:[],d:[],e:[],x:[],shop:[]},editR=null,editD=null,editE=null;
+let S={r:[],d:[],e:[],x:[],shop:[],prepDone:[]},editR=null,editD=null,editE=null;
 async function db(){return new Promise((a,b)=>{let q=indexedDB.open("CC",1);q.onupgradeneeded=()=>{if(!q.result.objectStoreNames.contains("s"))q.result.createObjectStore("s")};q.onsuccess=()=>a(q.result);q.onerror=()=>b(q.error)})}
 function normalizeShopKey(key){
   const parts=String(key||"").split("|");
@@ -15,9 +15,11 @@ function normalizeState(next=S){
   S={...source,
     r:Array.isArray(source.r)?source.r:[],d:Array.isArray(source.d)?source.d:[],
     e:Array.isArray(source.e)?source.e:[],x:Array.isArray(source.x)?source.x:[],
-    shop:Array.isArray(source.shop)?source.shop:[]
+    shop:Array.isArray(source.shop)?source.shop:[],
+    prepDone:Array.isArray(source.prepDone)?[...new Set(source.prepDone.filter(k=>typeof k==="string"))]:[]
   };
   S.r.forEach(r=>{
+    r.prep=normalizePrepSteps(r.prep);
     r.buf=Number(r.buf||0);r.waste=Number(r.waste||0);r.active=Number(r.active??r.pm??0);
     r.passive=Number(r.passive||0);r.roundBatch=!!r.roundBatch;r.u=normUnit(r.u);
     r.a=Array.isArray(r.a)?r.a:[];
@@ -143,7 +145,7 @@ function renderEventFilter(prefix){
   range.disabled=!!event;
   return {events:event?[event]:future(range.value),scope:event?eventScope(event.id):range.value};
 }
-function openEventList(page,id){
+function openEventList(page,id,openPrep=false){
   const prefix=page==="production"?"prod":"shop";
   $(prefix+"Event").value=id;
   if(page==="production"){
@@ -151,6 +153,100 @@ function openEventList(page,id){
     renderProduction();
   }else renderShopping();
   nav(page);
+  if(openPrep){
+    $("prepPlan").open=true;
+    $("prepSummary").focus({preventScroll:true});
+    $("prepPlan").scrollIntoView({block:"start"});
+  }
+}
+
+const prepPhases=[
+  {id:"day-before",label:"Vortag",offset:-1},
+  {id:"event-day",label:"Eventtag",offset:0},
+  {id:"before-service",label:"Kurz vor Service",offset:0}
+];
+
+function normalizePrepSteps(value){
+  const ids=new Set();
+  return (Array.isArray(value)?value:[]).flatMap(step=>{
+    const text=typeof step?.text==="string"?step.text.trim().slice(0,140):"";
+    if(!text||!prepPhases.some(phase=>phase.id===step.phase))return [];
+    let id=typeof step.id==="string"&&step.id&&!ids.has(step.id)?step.id:uid();
+    ids.add(id);
+    return [{id,text,phase:step.phase}];
+  });
+}
+
+function appendPrepRow(step={}){
+  const row=document.createElement("div");
+  row.className="prep-edit-row";
+  row.dataset.id=step.id||uid();
+  row.innerHTML=`<label>Schritt<input class="prep-text" maxlength="140" placeholder="z. B. Obst schneiden"></label>
+    <label>Wann?<select class="prep-phase">${prepPhases.map(p=>`<option value="${p.id}">${p.label}</option>`).join("")}</select></label>
+    <button class="small" type="button" aria-label="Prep-Schritt entfernen">Entfernen</button>`;
+  row.querySelector(".prep-text").value=step.text||"";
+  row.querySelector(".prep-phase").value=step.phase||"day-before";
+  row.querySelector("button").onclick=()=>{
+    row.remove();
+    $("addRecipePrep").focus();
+  };
+  $("recipePrepRows").append(row);
+  return row.querySelector(".prep-text");
+}
+function setPrepRows(steps=[]){
+  $("recipePrepRows").replaceChildren();
+  steps.forEach(appendPrepRow);
+}
+function readPrepRows(){
+  return normalizePrepSteps([...$("recipePrepRows").children].map(row=>({
+    id:row.dataset.id,text:row.querySelector(".prep-text").value,phase:row.querySelector(".prep-phase").value
+  })));
+}
+$("addRecipePrep").onclick=()=>appendPrepRow().focus();
+
+function prepForEvent(event,stationFilter=""){
+  const recipes=[...new Set(eventTasks(event).map(task=>task.r))];
+  return recipes.filter(r=>!stationFilter||station(r)===stationFilter).flatMap(r=>
+    (r.prep||[]).map(step=>({
+      r,step,key:JSON.stringify([event.id,event.date,Number(event.p),r.id,step.id,step.phase,step.text])
+    }))
+  );
+}
+function prunePrepDone(){
+  if(!S.prepDone.length)return;
+  const valid=new Set(S.e.flatMap(e=>prepForEvent(e).map(x=>x.key)));
+  S.prepDone=S.prepDone.filter(k=>valid.has(k));
+}
+function renderPrepPlan(events,stationFilter){
+  const output=$("prepOut"),done=new Set(S.prepDone);
+  const eventPlans=events.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.n.localeCompare(b.n))
+    .map(event=>({event,steps:prepForEvent(event,stationFilter)})).filter(plan=>plan.steps.length);
+  const keys=eventPlans.flatMap(plan=>plan.steps.map(x=>x.key));
+  function showCount(){
+    $("prepCount").textContent=keys.length?`${keys.filter(k=>done.has(k)).length}/${keys.length} erledigt`:"";
+  }
+  showCount();
+  if(!keys.length){output.innerHTML='<p class="help">Keine Prep-Schritte für diese Auswahl. Du kannst sie beim Rezept hinterlegen.</p>';return;}
+  output.innerHTML=eventPlans.map(({event,steps})=>`
+    <div class="prep-event"><h3>${esc(event.n)} <span class="badge">${esc(event.p)} Pax</span></h3>
+      ${prepPhases.map(phase=>{
+        const list=steps.filter(x=>x.step.phase===phase.id);
+        if(!list.length)return "";
+        const date=addDays(event.date,phase.offset);
+        const service=phase.id==="before-service"&&event.meta?.service?` · Service ${esc(event.meta.service)}`:"";
+        return `<div class="due prep-phase-group"><h4>${phase.label} <span class="help">${dayLabel(date)} · ${esc(date)}${service}</span></h4>
+          ${list.map(({r,step,key})=>`<label class="task"><input class="prep-check" type="checkbox" data-key="${esc(key)}" ${done.has(key)?"checked":""}>
+            <span><b>${esc(step.text)}</b><span class="help prep-recipe">${esc(r.n)} · ${esc(station(r))}</span></span></label>`).join("")}
+        </div>`;
+      }).join("")}
+    </div>`).join("");
+  output.querySelectorAll(".prep-check").forEach(box=>box.onchange=async()=>{
+    const key=box.dataset.key;
+    if(box.checked)done.add(key);else done.delete(key);
+    S.prepDone=box.checked?[...new Set([...S.prepDone,key])]:S.prepDone.filter(k=>k!==key);
+    showCount();
+    await save();
+  });
 }
 
 function nav(p){$$("nav button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));$$(".page").forEach(x=>x.classList.toggle("on",x.id===p));window.scrollTo({top:0,behavior:"smooth"})}$$("nav button").forEach(b=>b.onclick=()=>nav(b.dataset.p));
@@ -174,7 +270,7 @@ function renderToday(){
   })
 }
 
-function renderEvents(){let view=$("eventView")?.value||"upcoming",t=todayISO(),eventList=S.e.filter(e=>view==="all"||(view==="upcoming"?e.date>=t:e.date<t));$("eventChoices").innerHTML=S.d.length?S.d.map(d=>`<label class=task><input class=dishPick type=checkbox value="${d.id}"><span><b>${esc(d.n)}</b><div class=help>${d.c.length} Komponenten</div></span></label>`).join(""):"<div class=warn>Erst ein Gericht anlegen.</div>";$("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div></div>`).join(""):"<div class=card>Noch keine Events.</div>";$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
+function renderEvents(){let view=$("eventView")?.value||"upcoming",t=todayISO(),eventList=S.e.filter(e=>view==="all"||(view==="upcoming"?e.date>=t:e.date<t));$("eventChoices").innerHTML=S.d.length?S.d.map(d=>`<label class=task><input class=dishPick type=checkbox value="${d.id}"><span><b>${esc(d.n)}</b><div class=help>${d.c.length} Komponenten</div></span></label>`).join(""):"<div class=warn>Erst ein Gericht anlegen.</div>";$("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div></div>`).join(""):"<div class=card>Noch keine Events.</div>";$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
 function startEventEdit(id){let e=S.e.find(x=>x.id===id);if(!e)return;editE=id;$("en").value=e.n;$("ed").value=e.date;$("ep").value=e.p;$$(".dishPick").forEach(x=>x.checked=e.ds.includes(x.value));$("eventTitle").textContent="Event bearbeiten";$("eventBannerText").textContent="Bearbeitungsmodus: "+e.n;$("eventBanner").classList.add("on");$("saveEvent").textContent="Änderungen speichern";nav("events")}
 function cancelEvent(){editE=null;$("eventStatus").textContent="";$("en").value="";$("ed").value="";$("ep").value=100;$$(".dishPick").forEach(x=>x.checked=false);$("eventTitle").textContent="Neues Event";$("eventBanner").classList.remove("on");$("saveEvent").textContent="Event speichern"}$("cancelEvent").onclick=cancelEvent;
 $("saveEvent").onclick=async()=>{let n=$("en").value.trim(),date=$("ed").value,p=+$("ep").value,ds=$$(".dishPick:checked").map(x=>x.value);if(!validPax(p)){$("eventStatus").innerHTML=`<div class=err>${paxError}</div>`;return}if(!n||!date||!ds.length){$("eventStatus").innerHTML="<div class=err>Bitte alle Pflichtfelder ausfüllen.</div>";return}$("eventStatus").textContent="";let v={n,date,p,ds};if(editE){let i=S.e.findIndex(x=>x.id===editE);S.e[i]={...S.e[i],...v};invalidateEventTasks(S.e[i].id)}else S.e.push({id:uid(),...v});cancelEvent();await save();renderAll()};
@@ -187,6 +283,7 @@ function renderProduction(){
   $("prodStation").innerHTML='<option value="">Alle Posten</option>'+sts.map(x=>`<option>${esc(x)}</option>`).join("");
   if(sts.includes(old))$("prodStation").value=old;
 
+  renderPrepPlan(events,$("prodStation").value);
   let a=groupedTasks(events,{stationFilter:$("prodStation").value})
     .sort((x,y)=>x.due.localeCompare(y.due)||x.st.localeCompare(y.st)||x.r.n.localeCompare(y.r.n));
 
@@ -416,5 +513,5 @@ $("createFunctionEvent").onclick=async()=>{
 $("exportBtn").onclick=()=>{let b=new Blob([JSON.stringify(S,null,2)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="CateringCompanion_Backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
 $("importFile").onchange=e=>{let f=e.target.files?.[0];if(!f)return;let r=new FileReader;r.onload=async()=>{try{let d=JSON.parse(String(r.result||"{}"));normalizeState(d);await save();renderAll()}catch{alert("Backup ungültig")}};r.readAsText(f)}
 $("prodEvent").onchange=renderProduction;$("shopEvent").onchange=renderShopping;$("prodRange").onchange=renderProduction;$("prodStation").onchange=renderProduction;$("shopRange").onchange=renderShopping;$("shopSort").onchange=renderShopping;$("stationFilter").onchange=renderStations;$("stationRange").onchange=renderStations;
-function renderAll(){renderToday();renderEvents();renderProduction();renderShopping();renderRecipes();renderDishes();renderStations()}(async()=>{await load();if(!S.r.length){seedPlaceholderRecipes();await save()}renderAll()})();
+function renderAll(){prunePrepDone();renderToday();renderEvents();renderProduction();renderShopping();renderRecipes();renderDishes();renderStations()}(async()=>{await load();if(!S.r.length){seedPlaceholderRecipes();await save()}renderAll()})();
 $("recipeSearch").oninput=renderRecipes;$("dishSearch").oninput=renderDishes;$("eventView").onchange=renderEvents;

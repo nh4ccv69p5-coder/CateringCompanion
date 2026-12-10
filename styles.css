@@ -28,3 +28,20 @@
 .shopline input:checked~.shopbody>b{text-decoration:line-through}
 .shopline-warning .shopmeta{color:#eadcae}
 @media(max-width:390px){.shopline{grid-template-columns:26px minmax(0,1fr) auto;column-gap:8px}.shopqty b{font-size:14px}}
+
+/* Prep checklists */
+#prepPlan{scroll-margin-top:62px}
+#prepSummary{cursor:pointer;font-weight:800}
+#prepSummary .badge{margin-left:7px;white-space:nowrap}
+#prepCount:empty{display:none}
+.prep-event h3{margin:14px 0 6px}
+.prep-phase-group h4{margin:0 0 3px}
+.prep-phase-group h4 span{display:inline-block;margin-left:4px}
+.prep-phase-group .task span{min-width:0;overflow-wrap:anywhere}
+.prep-phase-group .task input{flex:none}
+.prep-recipe{display:block;margin-top:3px}
+.prep-editor{min-inline-size:0;margin:13px 0;padding:10px;border:1px solid var(--line);border-radius:11px}
+.prep-editor legend{font-weight:800}
+.prep-edit-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.3fr) auto;gap:8px;align-items:end;margin:8px 0}
+#addRecipePrep{margin-top:5px}
+@media(max-width:700px){.prep-edit-row{grid-template-columns:minmax(0,1fr) auto}.prep-edit-row label:first-child{grid-column:1/-1}}

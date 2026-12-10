@@ -21,8 +21,8 @@ function inferCategory(r){
 }
 function ensureV11UI(){
   const ver=document.querySelector(".ver");
-  if(ver) ver.textContent="V11.2";
-  document.title="CateringCompanion V11.1";
+  if(ver) ver.textContent="V11.3";
+  document.title="CateringCompanion V11.3";
 
   if(!$("rcat")){
     const stationLabel=$("rst")?.parentElement;
@@ -65,11 +65,13 @@ startRecipe = function(id){
   originalStartRecipe(id);
   const r=S.r.find(x=>x.id===id);
   if(r && $("rcat")) $("rcat").value=r.catg||"Sonstiges";
+  setPrepRows(r?.prep);
 };
 
 const originalCancelRecipe = cancelRecipe;
 cancelRecipe = function(){
   originalCancelRecipe();
+  setPrepRows();
   if($("rcat")) $("rcat").value="Sonstiges";
 };
 $("cancelRecipe").onclick=cancelRecipe;
@@ -77,7 +79,7 @@ $("cancelRecipe").onclick=cancelRecipe;
 dupRecipe = async function(id){
   const r=S.r.find(x=>x.id===id);
   if(!r)return;
-  const c={...r,id:uid(),n:r.n+" – Kopie",fav:false,a:r.a.map(x=>({...x}))};
+  const c={...r,id:uid(),n:r.n+" – Kopie",fav:false,a:r.a.map(x=>({...x})),prep:(r.prep||[]).map(step=>({...step,id:uid()}))};
   S.r.push(c);
   await save();
   renderAll();
@@ -155,7 +157,7 @@ $("saveRecipe").onclick=async()=>{
     y, u:$("ru").value, p:+$("rp").value||null, pd:+$("rpd").value||0,
     active:+$("ractive").value||0, passive:+$("rpassive").value||0,
     buf:+$("rbuf").value||0, waste:+$("rwaste").value||0,
-    roundBatch:$("rround").checked, a
+    roundBatch:$("rround").checked, a, prep:readPrepRows()
   };
   if(editR){
     const i=S.r.findIndex(x=>x.id===editR);
