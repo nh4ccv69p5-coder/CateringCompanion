@@ -687,11 +687,39 @@ function shopRowPlan(i,scope){
   const key=`${scope}|${i.canonical}|${primaryUnit}|${Number(primaryAmount).toFixed(3)}`;
   return {gross,used,covered,amount,purchase,primaryAmount,primaryUnit,key,checked:S.shop.includes(key)};
 }
-function renderShopping(){
+function stockShoppingView(){
   const {events,scope:defaultScope}=renderEventFilter("shop"),scope=stockScope(defaultScope);
+  const items=purchaseRows(events);
+  if($("shopSort").value==="alpha")items.sort((x,y)=>x.name.localeCompare(y.name));
+  else items.sort((x,y)=>x.cat.localeCompare(y.cat)||x.name.localeCompare(y.name));
+  return {events,scope,items};
+}
+$("exportShopping").onclick=()=>{
+  const {events,scope,items}=stockShoppingView();
+  if(!items.length)return;
+  const event=S.e.find(e=>e.id===$("shopEvent").value),range=$("shopRange").selectedOptions[0]?.textContent;
+  const label=event?`${event.n} · ${event.date}`:`Sammelliste · ${range}`;
+  const warning=events.some(e=>eventWarnings(e).length)?"Teilplan: Event-Check prüfen.":"";
+  const rows=items.map(i=>{
+    const row=shopRowPlan(i,scope);
+    const conflict=!row.covered&&row.purchase.kind==="conflict";
+    const note=[warning,conflict?"Gebinde prüfen.":"",(!row.covered&&row.purchase.kind==="packed")?`${row.purchase.packs} × ${stockFmt(row.purchase.pack.amount)} ${row.purchase.pack.unit}`:""].filter(Boolean).join(" ");
+    return {scope:label,name:i.name,amount:row.primaryAmount,unit:row.primaryUnit,
+      action:row.covered?"Im Vorrat":conflict?"Gebinde prüfen":row.purchase.kind==="packed"?"Bestellen":"Bedarf",
+      category:i.cat,gross:row.gross,stock:row.used,checked:row.covered?"":row.checked?"Ja":"Nein",note};
+  });
+  const url=URL.createObjectURL(new Blob([CCShoppingCSV.serialize(rows)],{type:"text/csv;charset=utf-8"}));
+  const link=document.createElement("a");
+  const slug=(event?.n??"Sammelliste").replace(/[^\p{L}\p{N}-]+/gu,"-").slice(0,55)||"Event";
+  link.href=url;link.download=`Einkauf-${slug}-${event?.date??todayISO()}.csv`;
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+};
+
+function renderShopping(){
+  const {events,scope,items:a}=stockShoppingView();
   renderEventWarnings("shoppingCheck",events);renderStock();
-  let a=purchaseRows(events);
-  if($("shopSort").value==="alpha")a.sort((x,y)=>x.name.localeCompare(y.name));else a.sort((x,y)=>x.cat.localeCompare(y.cat)||x.name.localeCompare(y.name));
+  $("exportShopping").disabled=!a.length;
   if(!a.length){$("shoppingOut").innerHTML="Kein Einkaufsbedarf.";S.shop=S.shop.filter(k=>!k.startsWith(`${scope}|`));save();return}
   const activeKeys=[];
   const groupedByCategory=$("shopSort").value!=="alpha";

@@ -54,3 +54,12 @@ wird. In einer Sammelliste wird derselbe Vorrat nur einmal berücksichtigt.
 Der Bestand bleibt unverändert: Einzel-Event-Listen sind unabhängige
 Berechnungen, keine Reservierungen. Die Vergleichsvorschau am Event zeigt
 weiterhin den Bedarf ohne Vorrat.
+
+## Einkaufslisten-Export (V11.7)
+
+**Einkauf als CSV exportieren** speichert die aktuell ausgewählte Einzel- oder
+Sammelliste. Sortierung, berücksichtigter Vorrat, Bestellmengen, Status und
+Warnhinweise werden übernommen. Die CSV nutzt Semikolon, Dezimalkomma und
+UTF-8, damit sie sich in gängigen deutschsprachigen Tabellenprogrammen öffnen
+lässt.
+Mobiler Ablauf für V11.5–11.7: `node tests/kitchen-updates.browser.cjs`.
