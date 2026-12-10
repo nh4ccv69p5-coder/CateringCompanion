@@ -30,9 +30,13 @@ function dateIn(days) {
       { ...event, id: "future", n: "Probe Später", date: dateIn(20) }
     ] };
     await page.locator("nav [data-p=more]").click();
+    await page.locator('[data-s=backup]').click();
     await page.locator("#importFile").setInputFiles({
       name: "test.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(state))
     });
+    await page.locator("#applyBackup").click();
+    await page.locator("#backupStatus").getByText("Backup übernommen.", {exact:true}).waitFor();
+    await page.locator('[data-s=recipes]').click();
 
     const events = page.locator("nav [data-p=events]");
     const card = name => page.locator("#eventCards .mini").filter({ hasText: name });

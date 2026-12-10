@@ -33,7 +33,12 @@ function dayIn(days){
       {id:"b",n:"Firmenlunch",date:dayIn(2),p:1,ds:["d"]}
     ],x:[],shop:[]};
     await $("#stats .stat").first().waitFor();
-    await nav("more");await $("#importFile").setInputFiles({name:"v118.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(state))});
+    await nav("more");
+    await page.locator('[data-s=backup]').click();
+    await $("#importFile").setInputFiles({name:"v118.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(state))});
+    await page.locator("#applyBackup").click();
+    await page.locator("#backupStatus").getByText("Backup übernommen.", {exact:true}).waitFor();
+    await page.locator('[data-s=recipes]').click();
     await nav("events");await card("Hochzeit").waitFor();
     await open("Hochzeit");
     assert.match(await budget.innerText(),/Noch keine Summe/);

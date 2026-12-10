@@ -49,7 +49,12 @@ function dateOf(days){
       await $('#saveEvent').click();await card(name).waitFor();
     };
     await $('#stats .stat').first().waitFor();
-    await nav('more');await $('#importFile').setInputFiles({name:'sim.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(fixture))});
+    await nav('more');
+    await page.locator('[data-s=backup]').click();
+    await $('#importFile').setInputFiles({name:'sim.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(fixture))});
+    await page.locator("#applyBackup").click();
+    await page.locator("#backupStatus").getByText("Backup übernommen.", {exact:true}).waitFor();
+    await page.locator('[data-s=recipes]').click();
     await nav('events');await $('#eventView').selectOption('all');
     await $('.dishPick[value=break]').waitFor();
     const breakfast='Hotel-Frühstück', lunch='Firmenlunch', wedding='Hochzeit', archived='Crew-Essen', gala='Gala-Dinner';

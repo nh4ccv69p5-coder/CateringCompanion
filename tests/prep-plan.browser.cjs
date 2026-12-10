@@ -60,7 +60,11 @@ function dateIn(days){
       {...event,id:"a",n:"Probe A",date:dateIn(2),meta:{service:"19:00"}},
       {...event,id:"b",n:"Probe B",date:dateIn(3)}
     ]};
+    await page.locator('[data-s=backup]').click();
     await $("#importFile").setInputFiles({name:"v112.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(state))});
+    await page.locator("#applyBackup").click();
+    await page.locator("#backupStatus").getByText("Backup übernommen.", {exact:true}).waitFor();
+    await page.locator('[data-s=recipes]').click();
     await open("Probe A");
     assert.match(await $("#prepOut").innerText(),/Keine Prep-Schritte/);
     await editRecipe();

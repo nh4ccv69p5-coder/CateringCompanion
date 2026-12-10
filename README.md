@@ -100,3 +100,18 @@ Aufschlag auf die Selbstkosten ergibt einen auf den Cent aufgerundeten
 Angebotspreis pro Gast; die Angebotssumme entspricht diesem Preis mal Pax.
 Keine Steuerberechnung, kein Versand.
 Mobiler Ablauf: `node tests/event-quote.browser.cjs`.
+
+### Stabilitätsprüfung (V12.0)
+
+Unter **Mehr → Backup** wird eine Sicherung vor dem Ersetzen der lokalen Daten geprüft und angezeigt.
+Nach der Bestätigung bleibt der vorherige Datenstand als ein
+Wiederherstellungspunkt auf demselben Gerät erhalten. Auf demselben
+Prep-Datum werden Stück- und Pax-Bedarfe für dasselbe Rezept gemeinsam
+auf volle Chargen gerundet; unterschiedliche Prep-Daten bleiben getrennt.
+
+Zusatzprüfung: `node tests/backup-batch.browser.cjs` (mit lokalem Server).
+
+Der PDF-Import erhält Zeilenumbrüche, damit Datum, Pax, Ort und Menü
+getrennt erkannt werden. Bei einem PDF ohne Textschicht weist die App
+auf den Bildimport hin. Nach einem fehlgeschlagenen Dateiimport wird
+keine Vorschau der vorherigen Datei zum Speichern angeboten.

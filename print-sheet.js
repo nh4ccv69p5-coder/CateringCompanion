@@ -59,10 +59,11 @@
 #eventPrintSheet .sheet-warning{overflow-wrap:anywhere}
 #eventPrintSheet .sheet-warning ul{margin:.25em 0;padding-inline-start:1.4em}
 #eventPrintSheet .sheet-empty{margin:.3em 0}
+@page cateringPrepSheet{size:A4;margin:12mm}
 @media print{
   body.print-event-sheet{background:#fff!important;color:#000!important;margin:0!important}
   body.print-event-sheet .app{display:none!important}
-  body.print-event-sheet #eventPrintSheet{display:block!important;box-sizing:border-box;width:auto!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;background:#fff!important;color:#000!important;font:11pt/1.35 Arial,sans-serif}
+  body.print-event-sheet #eventPrintSheet{display:block!important;page:cateringPrepSheet;box-sizing:border-box;width:auto!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;background:#fff!important;color:#000!important;font:11pt/1.35 Arial,sans-serif}
   body.print-event-sheet #eventPrintSheet .sheet-heading,
   body.print-event-sheet #eventPrintSheet .sheet-rows li,
   body.print-event-sheet #eventPrintSheet .sheet-warning li{break-inside:avoid;page-break-inside:avoid}

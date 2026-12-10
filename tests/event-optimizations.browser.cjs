@@ -46,7 +46,11 @@ function dayIn(days){
     ],e:events,x:[],shop:[]};
     await $("#stats .stat").first().waitFor();
     await nav("more");
+    await page.locator('[data-s=backup]').click();
     await $("#importFile").setInputFiles({name:"four-events.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(data))});
+    await page.locator("#applyBackup").click();
+    await page.locator("#backupStatus").getByText("Backup übernommen.", {exact:true}).waitFor();
+    await page.locator('[data-s=recipes]').click();
     await nav("events");await card("Hochzeit").waitFor();
     await shortcut("Hochzeit","Einkauf");
     assert.match(await $("#shoppingCheck").innerText(),/Einheit l passt nicht zur Rezeptbasis \(kg\)/);

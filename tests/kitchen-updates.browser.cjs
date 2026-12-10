@@ -42,7 +42,11 @@ function dayIn(days){
     ],x:[],shop:[]};
     await $("#stats .stat").first().waitFor();
     await nav("more");
+    await page.locator('[data-s=backup]').click();
     await $("#importFile").setInputFiles({name:"old.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(data))});
+    await page.locator("#applyBackup").click();
+    await page.locator("#backupStatus").getByText("Backup übernommen.", {exact:true}).waitFor();
+    await page.locator('[data-s=recipes]').click();
     await nav("events");await card("Hochzeit").waitFor();
     await nav("more");
     await $("#rn").fill("Madeleines mit Zesten");

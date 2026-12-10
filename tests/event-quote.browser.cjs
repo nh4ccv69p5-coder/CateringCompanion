@@ -30,7 +30,12 @@ function dayIn(days){
       {id:"b",n:"Firmenlunch",date:dayIn(2),p:25,ds:["d"]}
     ],prices:[{name:"Kartoffel",quantity:10,unit:"kg",cents:890}],stock:[{name:"Kartoffeln",amount:6,unit:"kg"}],useStock:true,x:[],shop:[]};
     await $("#stats .stat").first().waitFor();
-    await nav("more");await $("#importFile").setInputFiles({name:"v119.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(state))});
+    await nav("more");
+    await page.locator('[data-s=backup]').click();
+    await $("#importFile").setInputFiles({name:"v119.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(state))});
+    await page.locator("#applyBackup").click();
+    await page.locator("#backupStatus").getByText("Backup übernommen.", {exact:true}).waitFor();
+    await page.locator('[data-s=recipes]').click();
     await nav("events");await card("Hochzeit").waitFor();
     await shortcut("Hochzeit","Einkauf");
     assert.match(await $("#shoppingBudget").innerText(),/0,00\s*€/);
