@@ -76,3 +76,9 @@
 .recipe-quick-import textarea{min-height:84px}
 #recipeImportOut ul{padding-left:22px;overflow-wrap:anywhere}
 button:disabled{opacity:.55;cursor:not-allowed}
+.stock-card summary{cursor:pointer;font-weight:800}
+#saveStock{margin-top:8px}
+#stockStatus:not(:empty){margin-top:6px;color:var(--muted)}
+.stock-row{display:flex;flex-wrap:wrap;gap:7px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0}
+.stock-row b{margin-right:auto;overflow-wrap:anywhere}
+.stock-covered{color:#bfe6c7;text-align:center;font-weight:900}

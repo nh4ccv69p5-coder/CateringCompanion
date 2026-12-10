@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id),$$=s=>[...document.querySelectorAll(s)],uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2),fmt=n=>Number(n).toLocaleString("de-DE",{maximumFractionDigits:2}),esc=s=>String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const {cleanIngredientName,normalizeUnit:normUnit,normalizeAmount:norm,canonicalIngredient:canon,aggregateIngredients,calculatePurchase}=CCShopping;
-let S={r:[],d:[],e:[],x:[],shop:[],prepDone:[]},editR=null,editD=null,editE=null;
+const {cleanIngredientName,normalizeUnit:normUnit,normalizeAmount:norm,canonicalIngredient:canon,aggregateIngredients,calculatePurchase,normalizeStock,deductStock}=CCShopping;
+let S={r:[],d:[],e:[],x:[],shop:[],prepDone:[],stock:[],useStock:false},editR=null,editD=null,editE=null;
 async function db(){return new Promise((a,b)=>{let q=indexedDB.open("CC",1);q.onupgradeneeded=()=>{if(!q.result.objectStoreNames.contains("s"))q.result.createObjectStore("s")};q.onsuccess=()=>a(q.result);q.onerror=()=>b(q.error)})}
 function normalizeShopKey(key){
   const parts=String(key||"").split("|");
@@ -16,6 +16,7 @@ function normalizeState(next=S){
     r:Array.isArray(source.r)?source.r:[],d:Array.isArray(source.d)?source.d:[],
     e:Array.isArray(source.e)?source.e:[],x:Array.isArray(source.x)?source.x:[],
     shop:Array.isArray(source.shop)?source.shop:[],
+    stock:normalizeStock(source.stock),useStock:source.useStock===true,
     prepDone:Array.isArray(source.prepDone)?[...new Set(source.prepDone.filter(k=>typeof k==="string"))]:[]
   };
   S.e.forEach(e=>{e.ds=Array.isArray(e.ds)?[...new Set(e.ds)]:[];});
@@ -593,7 +594,7 @@ $("saveEvent").onclick=async()=>{
   renderAll();
 };
 async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie",planChange:undefined};S.e.push(c);await save();renderAll();startEventEdit(c.id)}
-async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|"));await save();renderAll()}
+async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|")&&!k.startsWith("stock:"+eventScope(id)+"|"));await save();renderAll()}
 
 function renderProduction(){
   const {events}=renderEventFilter("prod");
@@ -631,24 +632,76 @@ function purchaseRows(events){
   );
   return aggregateIngredients(contributions).map(i=>({...i,cat:cat(i.name,i.category)}));
 }
+let editingStockKey=null;
+const stockKey=row=>JSON.stringify([row.canonical,row.unit]);
+const stockFmt=n=>Number(n).toLocaleString("de-DE",{maximumFractionDigits:6});
+function stockScope(scope){return S.useStock?"stock:"+scope:scope;}
+function renderStock(){
+  $("useStock").checked=S.useStock;
+  const out=$("stockOut");
+  out.innerHTML=S.stock.length?S.stock.map((row,index)=>`<div class="stock-row"><b>${esc(row.name)}</b><span>${esc(stockFmt(row.amount))} ${esc(row.unit)}</span>
+    <button class="small stock-edit" type="button" data-index="${index}">Bearbeiten</button>
+    <button class="small stock-remove" type="button" data-index="${index}">Entfernen</button></div>`).join(""):'<p class="help">Kein Vorrat eingetragen.</p>';
+  out.querySelectorAll(".stock-edit").forEach(button=>button.onclick=()=>{
+    const row=S.stock[Number(button.dataset.index)];if(!row)return;
+    editingStockKey=stockKey(row);
+    $("stockName").value=row.name;$("stockAmount").value=row.amount;$("stockUnit").value=row.unit;
+    $("stockAmount").focus();
+  });
+  out.querySelectorAll(".stock-remove").forEach(button=>button.onclick=async()=>{
+    const index=Number(button.dataset.index),row=S.stock[index];
+    if(row&&stockKey(row)===editingStockKey){
+      editingStockKey=null;$("stockName").value="";$("stockAmount").value="";
+    }
+    S.stock=S.stock.filter((_,i)=>i!==index);
+    $("stockStatus").textContent="";
+    renderShopping();await save();
+  });
+}
+$("saveStock").onclick=async()=>{
+  const text=$("stockAmount").value.trim();
+  const amount=/^\d+(?:[.,]\d+)?$/u.test(text)?Number(text.replace(",",".")):NaN;
+  const [row]=normalizeStock([{name:$("stockName").value,amount,unit:$("stockUnit").value}]);
+  if(!row){$("stockStatus").innerHTML='<p class="err">Zutat und eine positive Menge eingeben; Stück nur ganzzahlig.</p>';return;}
+  S.stock=normalizeStock([...S.stock.filter(item=>stockKey(item)!==editingStockKey),row]);
+  editingStockKey=null;
+  $("stockName").value="";$("stockAmount").value="";
+  $("stockStatus").textContent="Vorrat gespeichert.";
+  renderShopping();await save();
+};
+$("useStock").onchange=async()=>{
+  S.useStock=$("useStock").checked;
+  renderShopping();await save();
+};
+
 function purchaseRowAmount(i){
   const amount=roundDisplayAmount(i.a,i.u),purchase=calculatePurchase(amount,i.u,i.packOptions);
   return {amount,purchase,primaryAmount:purchase.kind==="packed"?purchase.ordered:amount,
     primaryUnit:purchase.kind==="packed"?purchase.need.u:i.u};
 }
+function shopRowPlan(i,scope){
+  const gross=roundDisplayAmount(i.a,i.u);
+  const {used,rest}=S.useStock?deductStock({...i,a:gross},S.stock):{used:0,rest:gross};
+  const covered=gross>0&&rest===0&&used>0;
+  const {amount,purchase,primaryAmount,primaryUnit}=purchaseRowAmount({...i,a:rest});
+  const key=`${scope}|${i.canonical}|${primaryUnit}|${Number(primaryAmount).toFixed(3)}`;
+  return {gross,used,covered,amount,purchase,primaryAmount,primaryUnit,key,checked:S.shop.includes(key)};
+}
 function renderShopping(){
-  const {events,scope}=renderEventFilter("shop");
-  renderEventWarnings("shoppingCheck",events);
+  const {events,scope:defaultScope}=renderEventFilter("shop"),scope=stockScope(defaultScope);
+  renderEventWarnings("shoppingCheck",events);renderStock();
   let a=purchaseRows(events);
   if($("shopSort").value==="alpha")a.sort((x,y)=>x.name.localeCompare(y.name));else a.sort((x,y)=>x.cat.localeCompare(y.cat)||x.name.localeCompare(y.name));
   if(!a.length){$("shoppingOut").innerHTML="Kein Einkaufsbedarf.";S.shop=S.shop.filter(k=>!k.startsWith(`${scope}|`));save();return}
   const activeKeys=[];
   const groupedByCategory=$("shopSort").value!=="alpha";
   let line=i=>{
-    const {amount,purchase,primaryAmount,primaryUnit}=purchaseRowAmount(i);
+    const {gross,used,covered,amount,purchase,primaryAmount,primaryUnit,key,checked}=shopRowPlan(i,scope);
     let action="Bedarf",details=[],warning=false;
     if(!groupedByCategory)details.push(i.cat);
-    if(purchase.kind==="packed"){
+    if(used>0)details.push(`Gesamtbedarf ${stockFmt(gross)} ${i.u} · aus Vorrat ${stockFmt(used)} ${i.u}`);
+    if(covered)action="Im Vorrat";
+    else if(purchase.kind==="packed"){
       action="bestellen";
       if(purchase.over)details.push(`Bedarf ${fmt(amount)} ${i.u}`);
       details.push(`${purchase.packs} × ${fmt(purchase.pack.amount)} ${purchase.pack.unit}`);
@@ -657,8 +710,9 @@ function renderShopping(){
       warning=true;
       details.push(`Gebinde prüfen: ${purchase.options.map(option=>`${fmt(option.amount)} ${option.unit}`).join(" / ")}`);
     }
-    let k=`${scope}|${i.canonical}|${primaryUnit}|${Number(primaryAmount).toFixed(3)}`;activeKeys.push(k);
-    return`<label class="shopline${warning?" shopline-warning":""}"><input class=scheck data-k="${esc(k)}" type=checkbox ${S.shop.includes(k)?"checked":""}><span class=shopbody><b>${esc(i.name)}</b>${details.length?`<span class="help shopmeta">${details.map(esc).join(" · ")}</span>`:""}</span><span class=shopqty><b>${fmt(primaryAmount)} ${esc(primaryUnit)}</b><small>${action}</small></span></label>`;
+    if(!covered)activeKeys.push(key);
+    const indicator=covered?'<span class="stock-covered" aria-label="Vorrat reicht">✓</span>':`<input class=scheck data-k="${esc(key)}" type=checkbox ${checked?"checked":""}>`;
+    return`<label class="shopline${warning?" shopline-warning":""}">${indicator}<span class=shopbody><b>${esc(i.name)}</b>${details.length?`<span class="help shopmeta">${details.map(esc).join(" · ")}</span>`:""}</span><span class=shopqty><b>${fmt(primaryAmount)} ${esc(primaryUnit)}</b><small>${action}</small></span></label>`;
   };
   if($("shopSort").value==="alpha")$("shoppingOut").innerHTML=a.map(line).join("");
   else{let by={};a.forEach(i=>(by[i.cat]??=[]).push(i));$("shoppingOut").innerHTML=Object.entries(by).map(([c,v])=>`<div class=category><h3>${esc(c)}</h3>${v.map(line).join("")}</div>`).join("")}
@@ -841,7 +895,7 @@ $("createFunctionEvent").onclick=async()=>{
   nav("events");
 };
 $("exportBtn").onclick=()=>{let b=new Blob([JSON.stringify(S,null,2)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="CateringCompanion_Backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
-$("importFile").onchange=e=>{let f=e.target.files?.[0];if(!f)return;let r=new FileReader;r.onload=async()=>{try{let d=JSON.parse(String(r.result||"{}"));normalizeState(d);await save();renderAll()}catch{alert("Backup ungültig")}};r.readAsText(f)}
+$("importFile").onchange=e=>{let f=e.target.files?.[0];if(!f)return;let r=new FileReader;r.onload=async()=>{try{let d=JSON.parse(String(r.result||"{}"));normalizeState(d);editingStockKey=null;$("stockName").value="";$("stockAmount").value="";$("stockStatus").textContent="";await save();renderAll()}catch{alert("Backup ungültig")}};r.readAsText(f)}
 $("prodEvent").onchange=renderProduction;$("shopEvent").onchange=renderShopping;$("prodRange").onchange=renderProduction;$("prodStation").onchange=renderProduction;$("shopRange").onchange=renderShopping;$("shopSort").onchange=renderShopping;$("stationFilter").onchange=renderStations;$("stationRange").onchange=renderStations;
 function renderAll(){prunePrepDone();renderToday();renderEvents();renderProduction();renderShopping();renderRecipes();renderDishes();renderStations()}(async()=>{await load();if(!S.r.length){seedPlaceholderRecipes();await save()}renderAll()})();
 $("recipeSearch").oninput=renderRecipes;$("dishSearch").oninput=renderDishes;$("eventView").onchange=renderEvents;

@@ -45,3 +45,12 @@ Unter **Mehr → Rezepte → Zutaten aus Text übernehmen** eine Liste einfügen
 die Vorschau prüfen und erkannte Zeilen anhängen. Vorhandene Zutaten bleiben
 stehen. Uneindeutige Zeilen werden separat angezeigt; gespeichert wird erst
 über **Rezept speichern**. Der Import liest Text, keine Fotos oder PDFs.
+
+## Vorrat (V11.6)
+
+Unter **Einkauf → Vorrat** Mengen eintragen. **Vorrat abziehen** zieht nur
+passende Zutaten und Einheiten ab, bevor auf volle Einkaufspackungen gerundet
+wird. In einer Sammelliste wird derselbe Vorrat nur einmal berücksichtigt.
+Der Bestand bleibt unverändert: Einzel-Event-Listen sind unabhängige
+Berechnungen, keine Reservierungen. Die Vergleichsvorschau am Event zeigt
+weiterhin den Bedarf ohne Vorrat.

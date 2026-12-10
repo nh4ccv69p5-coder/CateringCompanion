@@ -1,5 +1,5 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V11.5</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
-<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V11.5</span></header>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V11.6</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
+<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V11.6</span></header>
 <nav id="nav"><button class="on" data-p="today">Heute</button><button data-p="events">Events</button><button data-p="production">Produktion</button><button data-p="shopping">Einkauf</button><button data-p="more">Mehr</button></nav>
 
 <section id="today" class="page on"><div class="hero"><small>PRODUKTIONSCOCKPIT</small><h2 id="todayTitle">Heute</h2><p>Was wirklich ansteht – nach Posten sortiert.</p><div id="stats" class="stats"></div></div>
@@ -27,7 +27,15 @@
   <div id="prepOut"></div>
 </details><div id="productionOut"></div></section>
 
-<section id="shopping" class="page"><div class="head"><h2>Einkaufsliste</h2><p>g/kg und ml/L werden vereinheitlicht. Haken bleiben gespeichert.</p></div><div class="card g3"><label>Event<select id="shopEvent"><option value="">Alle Events</option></select></label><label>Zeitraum<select id="shopRange"><option value="7">7 Tage</option><option value="14">14 Tage</option><option value="30">30 Tage</option><option value="all">Alle</option></select></label><label>Sortierung<select id="shopSort"><option value="category">Kategorie</option><option value="alpha">Alphabetisch</option></select></label></div><div id="shoppingCheck" hidden></div><div id="shoppingOut" class="card"></div></section>
+<section id="shopping" class="page"><div class="head"><h2>Einkaufsliste</h2><p>g/kg und ml/L werden vereinheitlicht. Haken bleiben gespeichert.</p></div><div class="card g3"><label>Event<select id="shopEvent"><option value="">Alle Events</option></select></label><label>Zeitraum<select id="shopRange"><option value="7">7 Tage</option><option value="14">14 Tage</option><option value="30">30 Tage</option><option value="all">Alle</option></select></label><label>Sortierung<select id="shopSort"><option value="category">Kategorie</option><option value="alpha">Alphabetisch</option></select></label></div><details class="card stock-card">
+ <summary>Vorrat</summary>
+ <p class="hint">Nur für diese Berechnung. Vorräte werden nicht automatisch verbraucht oder für Events reserviert.</p>
+ <div class="g3"><label>Zutat<input id="stockName" placeholder="z. B. Kartoffeln"></label>
+ <label>Menge<input id="stockAmount" inputmode="decimal" placeholder="z. B. 2,5"></label>
+ <label>Einheit<select id="stockUnit"><option>kg</option><option>g</option><option>l</option><option>ml</option><option value="stk">Stück</option></select></label></div>
+ <button id="saveStock" type="button" class="small">Vorrat setzen</button>
+ <div id="stockStatus" aria-live="polite"></div><div id="stockOut"></div>
+</details><label class="prep-filter"><input id="useStock" type="checkbox"> Vorrat abziehen</label><div id="shoppingCheck" hidden></div><div id="shoppingOut" class="card"></div></section>
 
 <section id="more" class="page"><div class="head"><h2>Mehr</h2><p>Stammdaten und Spezialansichten.</p></div><div class="subnav"><button class="on" data-s="recipes">Rezepte</button><button data-s="dishes">Gerichte</button><button data-s="stations">Posten</button><button data-s="function">Function</button></div>
 
