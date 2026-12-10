@@ -22,3 +22,19 @@ Schritte** gilt sowohl dort als auch im Prep-Plan. Beim Anlegen oder Bearbeiten
 eines Events lässt sich eine optionale Servicezeit setzen. Bereits vergangene
 Events bleiben im Archiv; ihre Schritte erscheinen nicht auf dem Heute-Board.
 Test dafür: `node tests/today-prep.browser.cjs`.
+
+## Event-Kontrolle (V11.4)
+
+- **Event-Check** in Einkauf und Produktion: Offene Importgerichte,
+  fehlende Rezeptkomponenten und nicht berechenbare Einheiten werden
+  angezeigt. Unklare Importvorschläge müssen manuell zugeordnet werden.
+  Offene Positionen lassen sich unter **Event bearbeiten** zuordnen oder
+  bewusst weglassen.
+- Beim Bearbeiten zeigt **Änderungen ansehen** nur abweichende Mengen im
+  Einzel-Event, inklusive voller Chargen und Einkaufsmengen nach Gebinde.
+  Die letzte Mengenänderung bleibt auf der Eventkarte sichtbar.
+- **Prep-Zettel** auf der Eventkarte öffnet die Druckvorschau mit Postenwahl.
+  Der Browser kann den Zettel drucken oder, je nach Gerät, als PDF sichern.
+
+Neue Tests: `node --test tests/*.test.js` und auf dem lokalen Server
+`node tests/event-optimizations.browser.cjs`.

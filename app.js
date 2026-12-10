@@ -18,6 +18,7 @@ function normalizeState(next=S){
     shop:Array.isArray(source.shop)?source.shop:[],
     prepDone:Array.isArray(source.prepDone)?[...new Set(source.prepDone.filter(k=>typeof k==="string"))]:[]
   };
+  S.e.forEach(e=>{e.ds=Array.isArray(e.ds)?[...new Set(e.ds)]:[];});
   S.r.forEach(r=>{
     r.prep=normalizePrepSteps(r.prep);
     r.buf=Number(r.buf||0);r.waste=Number(r.waste||0);r.active=Number(r.active??r.pm??0);
@@ -80,10 +81,32 @@ function parseIng(t){
     return {n:p[0],a,u:normUnit(p[2]),c:p[3]||"",pack:isFinite(pack)?pack:0,packUnit:normUnit(p[5]||p[2])};
   }).filter(Boolean)
 }
-function factor(r,target,u){if(u===r.u)return target/r.y;if(u==="pax"&&r.p)return target/r.p;if(u==="pax"&&r.u==="pax")return target/r.y;return null}
+function factor(r,target,u){
+  if(!Number.isFinite(target)||target<=0||!Number.isFinite(Number(r.y))||Number(r.y)<=0||!r.u)return null;
+  if(u===r.u)return target/r.y;
+  if(u==="pax"&&Number.isFinite(Number(r.p))&&Number(r.p)>0)return target/r.p;
+  return null;
+}
 const validPax=p=>Number.isSafeInteger(p)&&p>0;
 const paxError="Bitte eine ganze Gästezahl größer als 0 eingeben.";
-function eventTasks(e){if(!validPax(Number(e.p)))return [];let m={};e.ds.forEach(di=>{let d=S.d.find(x=>x.id===di);if(!d)return;d.c.forEach(c=>{let r=S.r.find(x=>x.id===c.id);if(!r)return;let k=r.id+"|"+c.u;if(!m[k])m[k]={r,target:0,u:c.u};m[k].target+=c.q*e.p})});return Object.values(m).map(z=>{let f=factor(z.r,z.target,z.u),pf=f==null?null:plannedFactor({...z,f});return{...z,f,pf,due:addDays(e.date,-(z.r.pd||0)),mins:pf==null?0:Math.round(pf*(z.r.active??z.r.pm??0)),passive:pf==null?0:Math.round(pf*(z.r.passive||0))}})}
+function eventTasks(e){
+  if(!validPax(Number(e.p)))return [];
+  const grouped=new Map();
+  [...new Set(e.ds)].forEach(di=>{
+    const d=S.d.find(x=>x.id===di);
+    d?.c.forEach(c=>{
+      const r=S.r.find(x=>x.id===c.id);
+      if(!r||!Number.isFinite(Number(c.q))||c.q<=0)return;
+      const key=JSON.stringify([r.id,c.u]);
+      if(!grouped.has(key))grouped.set(key,{r,target:0,u:c.u});
+      grouped.get(key).target+=c.q*e.p;
+    });
+  });
+  return [...grouped.values()].map(z=>{
+    const f=factor(z.r,z.target,z.u), pf=f==null?null:plannedFactor({...z,f});
+    return {...z,f,pf,due:addDays(e.date,-(z.r.pd||0)),mins:pf==null?0:Math.round(pf*(z.r.active??z.r.pm??0)),passive:pf==null?0:Math.round(pf*(z.r.passive||0))};
+  });
+}
 function plannedFactor(t){let f=t.f;if(f==null)return null;let mult=1+(Number(t.r.buf||0)+Number(t.r.waste||0))/100;f*=mult;if(t.r.roundBatch)f=Math.ceil(f);return f}
 function taskKey(e,t){return e.id+"_"+t.r.id+"_"+t.u}
 function invalidateEventTasks(eventId){S.x=S.x.filter(k=>!k.startsWith(eventId+"_"))}
@@ -106,6 +129,7 @@ function groupedTasks(events,opts={}){
   const {stationFilter="",dueFrom="",dueTo=""}=opts;
   let grouped={};
   events.forEach(e=>eventTasks(e).forEach(t=>{
+    if(t.f==null)return;
     if(stationFilter&&station(t.r)!==stationFilter)return;
     if(dueFrom&&t.due<dueFrom)return;
     if(dueTo&&t.due>dueTo)return;
@@ -119,8 +143,9 @@ function groupedTasks(events,opts={}){
   return Object.values(grouped).map(x=>{
     let plan=combinedBatchPlan(x.rawFactor,x.r);
     let production=plan?plan.finalFactor*x.r.y:x.rawTarget;
-    if(x.u==="stk")production=Math.ceil(production);
-    return {...x,plan,production,
+    const productionUnit=x.r.u;
+    if(productionUnit==="stk")production=Math.ceil(production);
+    return {...x,plan,production,productionUnit,
       active:plan?Math.round(plan.finalFactor*(x.r.active||0)):0,
       passive:plan?Math.round(plan.finalFactor*(x.r.passive||0)):0,
       done:x.keys.length>0&&x.keys.every(k=>S.x.includes(k))
@@ -337,7 +362,7 @@ function renderToday(){
   let by={};items.forEach(x=>(by[x.st]??=[]).push(x));
   $("todayOut").innerHTML=Object.entries(by).map(([st,v])=>`<div><div class=stationHead><h3>${esc(st)}</h3><span class=badge>${v.length} offen</span></div>${v.map(x=>{
     let enc=x.keys.map(encodeURIComponent).join(",");
-    return`<label class=task><input class=tcheck data-k="${enc}" type=checkbox><span><b>${esc(x.r.n)}</b><div class=help>Bedarf ${fmt(roundDisplayAmount(x.rawTarget,x.u))} ${esc(x.u)} → Produktion ${fmt(roundDisplayAmount(x.production,x.u))} ${esc(x.u)} · ${x.events.map(e=>esc(e.n)).join(", ")} · aktiv ca. ${x.active} Min.${x.passive?` · Gar/Wartezeit ca. ${x.passive} Min.`:""}</div></span></label>`;
+    return`<label class=task><input class=tcheck data-k="${enc}" type=checkbox><span><b>${esc(x.r.n)}</b><div class=help>Bedarf ${fmt(roundDisplayAmount(x.rawTarget,x.u))} ${esc(x.u)} → Produktion ${fmt(roundDisplayAmount(x.production,x.productionUnit))} ${esc(x.productionUnit)} · ${x.events.map(e=>esc(e.n)).join(", ")} · aktiv ca. ${x.active} Min.${x.passive?` · Gar/Wartezeit ca. ${x.passive} Min.`:""}</div></span></label>`;
   }).join("")}</div>`).join("");
   $$(".tcheck").forEach(c=>c.onchange=async()=>{
     let keys=c.dataset.k.split(",").filter(Boolean).map(decodeURIComponent);
@@ -346,7 +371,154 @@ function renderToday(){
   })
 }
 
-function renderEvents(){let view=$("eventView")?.value||"upcoming",t=todayISO(),eventList=S.e.filter(e=>view==="all"||(view==="upcoming"?e.date>=t:e.date<t));$("eventChoices").innerHTML=S.d.length?S.d.map(d=>`<label class=task><input class=dishPick type=checkbox value="${d.id}"><span><b>${esc(d.n)}</b><div class=help>${d.c.length} Komponenten</div></span></label>`).join(""):"<div class=warn>Erst ein Gericht anlegen.</div>";$("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div></div>`).join(""):"<div class=card>Noch keine Events.</div>";$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
+function pendingDishes(e){
+  return Array.isArray(e.meta?.unassignedDishes)
+    ?[...new Set(e.meta.unassignedDishes.filter(name=>typeof name==="string"&&name.trim()))]:[];
+}
+function eventWarnings(e){
+  const issues=pendingDishes(e).map(name=>`„${name}“ ist noch keinem Gericht zugeordnet.`);
+  if(!validPax(Number(e.p)))issues.push("Gästezahl fehlt oder ist ungültig.");
+  if(!e.ds.length&&!issues.length)issues.push("Es ist noch kein Gericht eingeplant.");
+  for(const id of new Set(e.ds)){
+    const dish=S.d.find(d=>d.id===id);
+    if(!dish){issues.push("Ein eingeplantes Gericht ist nicht mehr vorhanden.");continue;}
+    if(!dish.c.length)issues.push(`„${dish.n}“ hat keine Rezeptkomponenten.`);
+    for(const c of dish.c){
+      const r=S.r.find(r=>r.id===c.id);
+      if(!r){issues.push(`„${dish.n}“ verweist auf ein fehlendes Rezept.`);continue;}
+      const label=`„${dish.n}“ / „${r.n}“`;
+      if(!Number.isFinite(Number(r.y))||Number(r.y)<=0){issues.push(`${label}: Die Rezeptausbeute ist ungültig.`);continue;}
+      if(!Number.isFinite(Number(c.q))||c.q<=0){issues.push(`${label}: Menge pro Gast fehlt oder ist ungültig.`);continue;}
+      if(factor(r,Number(c.q),c.u)==null){
+        const note=c.u==="pax"&&r.u!=="pax"&&!Number(r.p)?"Pax-Basis fehlt":`Einheit ${c.u||"fehlt"} passt nicht zur Rezeptbasis (${r.u||"fehlt"})`;
+        issues.push(`${label}: ${note}.`);
+        continue;
+      }
+      if(!r.a.length||r.a.some(i=>!usableIngredient(i)))issues.push(`${label}: Mindestens eine Zutatenmenge oder Einheit fehlt oder ist ungültig.`);
+    }
+  }
+  return [...new Set(issues)];
+}
+function usableIngredient(i){return !!i.n&&!!i.u&&Number.isFinite(Number(i.a))&&i.a>0;}
+function renderEventWarnings(host,events){
+  const out=$(host),needsReview=events.map(event=>({event,issues:eventWarnings(event)})).filter(x=>x.issues.length);
+  out.hidden=!needsReview.length;
+  out.innerHTML=needsReview.length?`<div class="card plan-warning"><h3>Event-Check: Einkauf und Produktion prüfen</h3>
+    <p>Die Listen zeigen nur berechenbare Mengen. Offene Positionen fehlen.</p>
+    ${needsReview.map(({event,issues})=>`<div class="event-issue"><b>${esc(event.n)}</b><ul>${issues.map(issue=>`<li>${esc(issue)}</li>`).join("")}</ul>
+      <button class="small audit-edit" data-id="${esc(event.id)}">Event bearbeiten</button></div>`).join("")}</div>`:"";
+  out.querySelectorAll(".audit-edit").forEach(button=>button.onclick=()=>startEventEdit(button.dataset.id));
+}
+function renderPendingDishes(names){
+  const out=$("eventUnassigned");
+  out.hidden=!names.length;
+  out.innerHTML=names.length?`<div class="warn"><b>Noch nicht zugeordnete Importgerichte</b>
+    <p>Wähle ein vorhandenes Gericht oder lass die Position bewusst weg.</p>
+    ${names.map(name=>`<label class="unassigned-row">${esc(name)}
+      <select class="unassigned-select" data-name="${esc(name)}">
+        <option value="">Offen lassen</option><option value="skip:">Nicht einplanen</option>
+        ${S.d.map(d=>`<option value="${esc("dish:"+d.id)}">${esc(d.n)}</option>`).join("")}
+      </select></label>`).join("")}</div>`:"";
+}
+function eventPlanSnapshot(event){
+  const production=groupedTasks([event]).map(x=>({
+    id:x.r.id,label:x.r.n,unit:x.productionUnit,amount:roundDisplayAmount(x.production,x.productionUnit)
+  }));
+  const purchase=purchaseRows([event]).map(i=>{
+    const row=purchaseRowAmount(i);
+    return {id:i.canonical,label:i.name,unit:row.primaryUnit,amount:row.primaryAmount};
+  });
+  return {production,purchase,partial:eventWarnings(event).length>0};
+}
+function compareEventPlans(before,after){
+  const a=eventPlanSnapshot(before),b=eventPlanSnapshot(after);
+  return {fromPax:before.p,toPax:after.p,partial:a.partial||b.partial,
+    production:CCPlanDelta.compareRows(a.production,b.production),
+    purchase:CCPlanDelta.compareRows(a.purchase,b.purchase)};
+}
+const deltaFormat=new Intl.NumberFormat("de-DE",{maximumFractionDigits:3});
+function renderPlanDiff(change,heading="Änderungen gegenüber dem gespeicherten Stand"){
+  if(!change||!Array.isArray(change.production)||!Array.isArray(change.purchase))return "";
+  function section(rows,label){
+    if(!rows.length)return "";
+    return `<div><h4>${label}</h4><ul>${rows.filter(row=>row&&Number.isFinite(row.delta)).map(row=>{
+      const abs=Math.abs(row.delta),qty=abs<0.001?"<0,001":deltaFormat.format(abs);
+      return `<li><strong>${esc(row.label)}</strong><span>${row.delta>0?"+":"−"}${esc(qty)} ${esc(row.unit)}
+        <small>${deltaFormat.format(row.before)} → ${deltaFormat.format(row.after)}</small></span></li>`;
+    }).join("")}</ul></div>`;
+  }
+  const pax=Number(change.fromPax)!==Number(change.toPax)?` · ${esc(change.fromPax)} → ${esc(change.toPax)} Pax`:"";
+  return `<div class="plan-comparison"><b>${esc(heading)}${pax}</b>
+    ${change.partial?'<p class="warn">Teilplan: Nicht berechenbare Mengen sind im Vergleich nicht enthalten.</p>':""}
+    ${section(change.production,"Produktion")}${section(change.purchase,"Einkauf")}
+    ${!change.production.length&&!change.purchase.length?'<p class="help">Keine Mengenänderungen.</p>':""}</div>`;
+}
+function eventDraft(old){
+  const ds=$$(".dishPick:checked").map(x=>x.value),unassignedDishes=[];
+  for(const select of $$(".unassigned-select")){
+    if(select.value.startsWith("dish:"))ds.push(select.value.slice(5));
+    else if(!select.value)unassignedDishes.push(select.dataset.name);
+  }
+  const service=$("eservice").value||legacyEventService;
+  return {n:$("en").value.trim(),date:$("ed").value,p:+$("ep").value,ds:[...new Set(ds)],
+    meta:{...old?.meta,service,unassignedDishes}};
+}
+$("previewEventChanges").onclick=()=>{
+  const old=S.e.find(e=>e.id===editE),candidate=eventDraft(old),out=$("eventChangePreview");
+  out.hidden=false;
+  out.innerHTML=old&&candidate.date&&validPax(candidate.p)
+    ?renderPlanDiff(compareEventPlans(old,{...old,...candidate}))
+    :'<p class="err">Für die Vorschau ein Datum und eine gültige Gästezahl angeben.</p>';
+};
+$("eventChoices").onchange=$("eventUnassigned").onchange=$("ep").oninput=$("ed").oninput=()=>{
+  $("eventChangePreview").hidden=true;
+};
+
+const printCss=document.createElement("style");
+printCss.textContent=CCPrint.styles+CCPrint.styles.split("@media print")[0].replaceAll("#eventPrintSheet","#eventPrintPreview");
+document.head.append(printCss);
+let printEventId=null;
+function openEventPrint(id){
+  const event=S.e.find(e=>e.id===id);
+  if(!event)return;
+  printEventId=id;
+  const stations=[...new Set([...eventTasks(event).filter(x=>x.f!=null).map(x=>station(x.r)),...prepForEvent(event).map(x=>station(x.r))])].sort((a,b)=>a.localeCompare(b,"de"));
+  const picker=$("eventPrintStation"),current=$("prodStation").value;
+  picker.replaceChildren(...(stations.length?stations.map(st=>new Option(st,st)):[new Option("Kein Posten verfügbar","")]));
+  if(stations.includes(current))picker.value=current;
+  picker.disabled=!stations.length;
+  renderEventPrint();
+  $("eventPrintDialog").showModal();
+}
+function renderEventPrint(){
+  const event=S.e.find(e=>e.id===printEventId);
+  if(!event)return;
+  const st=$("eventPrintStation").value,done=new Set(S.prepDone);
+  const production=st?groupedTasks([event],{stationFilter:st}).sort((a,b)=>a.due.localeCompare(b.due)).map(x=>({
+    label:x.r.n,quantity:`${fmt(roundDisplayAmount(x.production,x.productionUnit))} ${x.productionUnit}`,date:x.due,done:x.done
+  })):[];
+  const prep=st?prepPhases.flatMap(phase=>prepForEvent(event,st).filter(x=>x.step.phase===phase.id).map(x=>({
+    label:x.step.text,phase:phase.label,date:addDays(event.date,phase.offset),recipe:x.r.n,done:done.has(x.key)
+  }))):[];
+  const warnings=eventWarnings(event);
+  const html=CCPrint.renderSheet({title:event.n,date:event.date,service:event.meta?.service,pax:event.p,station:st,production,prep,warnings});
+  $("eventPrintPreview").innerHTML=html;
+  $("eventPrintSheet").innerHTML=html;
+}
+$("eventPrintStation").onchange=renderEventPrint;
+$("eventPrintClose").onclick=()=>$("eventPrintDialog").close();
+$("eventPrintDialog").addEventListener("close",()=>document.body.classList.remove("print-event-sheet"));
+window.addEventListener("afterprint",()=>document.body.classList.remove("print-event-sheet"));
+$("eventPrintGo").onclick=()=>{
+  renderEventPrint();
+  document.body.classList.add("print-event-sheet");
+  window.print();
+};
+
+function renderEvents(){let view=$("eventView")?.value||"upcoming",t=todayISO(),eventList=S.e.filter(e=>view==="all"||(view==="upcoming"?e.date>=t:e.date<t));$("eventChoices").innerHTML=S.d.length?S.d.map(d=>`<label class=task><input class=dishPick type=checkbox value="${d.id}"><span><b>${esc(d.n)}</b><div class=help>${d.c.length} Komponenten</div></span></label>`).join(""):"<div class=warn>Erst ein Gericht anlegen.</div>";$("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eprint data-id="${esc(e.id)}">Prep-Zettel</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div>
+${eventWarnings(e).length?`<p class="warn event-check-tag">Event-Check: ${eventWarnings(e).length} offene Hinweise</p>`:""}
+${e.planChange?`<details class="event-changes"><summary>Letzte Mengenänderung</summary>${renderPlanDiff(e.planChange,"Vorher → nachher")}</details>`:""}
+</div>`).join(""):"<div class=card>Noch keine Events.</div>";$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eprint").forEach(b=>b.onclick=()=>openEventPrint(b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
 let legacyEventService="";
 function fillEventService(value){
   const raw=typeof value==="string"?value:"";
@@ -364,15 +536,28 @@ $("eservice").oninput=()=>{
 };
 $("clearEventService").onclick=()=>{fillEventService("");$("eservice").focus();};
 
-function startEventEdit(id){let e=S.e.find(x=>x.id===id);if(!e)return;editE=id;$("en").value=e.n;$("ed").value=e.date;$("ep").value=e.p;fillEventService(e.meta?.service);$$(".dishPick").forEach(x=>x.checked=e.ds.includes(x.value));$("eventTitle").textContent="Event bearbeiten";$("eventBannerText").textContent="Bearbeitungsmodus: "+e.n;$("eventBanner").classList.add("on");$("saveEvent").textContent="Änderungen speichern";nav("events")}
-function cancelEvent(){editE=null;$("eventStatus").textContent="";$("en").value="";$("ed").value="";$("ep").value=100;fillEventService("");$$(".dishPick").forEach(x=>x.checked=false);$("eventTitle").textContent="Neues Event";$("eventBanner").classList.remove("on");$("saveEvent").textContent="Event speichern"}$("cancelEvent").onclick=cancelEvent;
-$("saveEvent").onclick=async()=>{let n=$("en").value.trim(),date=$("ed").value,p=+$("ep").value,ds=$$(".dishPick:checked").map(x=>x.value);if(!validPax(p)){$("eventStatus").innerHTML=`<div class=err>${paxError}</div>`;return}if(!n||!date||!ds.length){$("eventStatus").innerHTML="<div class=err>Bitte alle Pflichtfelder ausfüllen.</div>";return}$("eventStatus").textContent="";let v={n,date,p,ds},service=$("eservice").value||legacyEventService;
-  if(editE){
-    let i=S.e.findIndex(x=>x.id===editE),old=S.e[i];
-    S.e[i]={...old,...v,meta:{...old.meta,service}};
-    if(old.date!==date||old.p!==p||old.ds.length!==ds.length||old.ds.some(id=>!ds.includes(id)))invalidateEventTasks(old.id);
-  }else S.e.push({id:uid(),...v,...(service?{meta:{service}}:{})});cancelEvent();await save();renderAll()};
-async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie"};S.e.push(c);await save();renderAll();startEventEdit(c.id)}
+function startEventEdit(id){let e=S.e.find(x=>x.id===id);if(!e)return;editE=id;$("en").value=e.n;$("ed").value=e.date;$("ep").value=e.p;fillEventService(e.meta?.service);renderPendingDishes(pendingDishes(e));$("previewEventChanges").hidden=false;$("eventChangePreview").hidden=true;$$(".dishPick").forEach(x=>x.checked=e.ds.includes(x.value));$("eventTitle").textContent="Event bearbeiten";$("eventBannerText").textContent="Bearbeitungsmodus: "+e.n;$("eventBanner").classList.add("on");$("saveEvent").textContent="Änderungen speichern";nav("events")}
+function cancelEvent(){editE=null;$("eventStatus").textContent="";$("en").value="";$("ed").value="";$("ep").value=100;fillEventService("");renderPendingDishes([]);$("previewEventChanges").hidden=true;$("eventChangePreview").hidden=true;$$(".dishPick").forEach(x=>x.checked=false);$("eventTitle").textContent="Neues Event";$("eventBanner").classList.remove("on");$("saveEvent").textContent="Event speichern"}$("cancelEvent").onclick=cancelEvent;
+$("saveEvent").onclick=async()=>{
+  const index=S.e.findIndex(e=>e.id===editE),old=S.e[index],candidate=eventDraft(old);
+  const {n,date,p,ds}=candidate;
+  if(!validPax(p)){$("eventStatus").innerHTML=`<div class=err>${paxError}</div>`;return;}
+  if(!n||!date||(!old&&!ds.length)){$("eventStatus").innerHTML="<div class=err>Bitte alle Pflichtfelder ausfüllen.</div>";return;}
+  if(old){
+    const changedPlan=old.p!==p||old.ds.length!==ds.length||old.ds.some(id=>!ds.includes(id));
+    const updated={...old,...candidate};
+    if(changedPlan){
+      const change=compareEventPlans(old,updated);
+      updated.planChange=(change.production.length||change.purchase.length||old.p!==p)?change:undefined;
+    }
+    S.e[index]=updated;
+    if(changedPlan||old.date!==date)invalidateEventTasks(old.id);
+  }else S.e.push({id:uid(),...candidate});
+  cancelEvent();
+  await save();
+  renderAll();
+};
+async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie",planChange:undefined};S.e.push(c);await save();renderAll();startEventEdit(c.id)}
 async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|"));await save();renderAll()}
 
 function renderProduction(){
@@ -382,14 +567,15 @@ function renderProduction(){
   if(sts.includes(old))$("prodStation").value=old;
 
   renderPrepPlan(events,$("prodStation").value);
+  renderEventWarnings("productionCheck",events);
   let a=groupedTasks(events,{stationFilter:$("prodStation").value})
     .sort((x,y)=>x.due.localeCompare(y.due)||x.st.localeCompare(y.st)||x.r.n.localeCompare(y.r.n));
 
   if(!a.length){$("productionOut").innerHTML="<div class=card>Keine Produktion.</div>";return}
   let by={};a.forEach(x=>(by[x.st]??=[]).push(x));
   $("productionOut").innerHTML=Object.entries(by).map(([st,v])=>`<div class=card><div class=stationHead><h3>${esc(st)}</h3><span class=badge>${v.length} Positionen</span></div>${v.map(x=>{
-    let enc=x.keys.map(encodeURIComponent).join(","),reserve=Math.max(0,x.production-x.rawTarget);
-    return`<div class=due><div class=dueTitle>${dayLabel(x.due)} · ${x.due}</div><label class=task><input class=pcheck data-k="${enc}" type=checkbox ${x.done?"checked":""}><span><b>${esc(x.r.n)} · Produktion ${fmt(roundDisplayAmount(x.production,x.u))} ${esc(x.u)}</b><div class=help>Bedarf ${fmt(roundDisplayAmount(x.rawTarget,x.u))} ${esc(x.u)}${x.r.waste?` · Verschnitt ${x.r.waste}%`:""}${x.r.buf?` · Puffer ${x.r.buf}%`:""}${x.r.roundBatch?` · volle Chargen`:""}${reserve?` · Reserve ${fmt(roundDisplayAmount(reserve,x.u))} ${esc(x.u)}`:""} · aktiv ca. ${x.active} Min.${x.passive?` · Gar/Wartezeit ca. ${x.passive} Min.`:""} · ${x.events.map(e=>esc(e.n)).join(", ")}</div></span></label></div>`;
+    let enc=x.keys.map(encodeURIComponent).join(","),reserve=x.u===x.productionUnit?Math.max(0,x.production-x.rawTarget):0;
+    return`<div class=due><div class=dueTitle>${dayLabel(x.due)} · ${x.due}</div><label class=task><input class=pcheck data-k="${enc}" type=checkbox ${x.done?"checked":""}><span><b>${esc(x.r.n)} · Produktion ${fmt(roundDisplayAmount(x.production,x.productionUnit))} ${esc(x.productionUnit)}</b><div class=help>Bedarf ${fmt(roundDisplayAmount(x.rawTarget,x.u))} ${esc(x.u)}${x.r.waste?` · Verschnitt ${x.r.waste}%`:""}${x.r.buf?` · Puffer ${x.r.buf}%`:""}${x.r.roundBatch?` · volle Chargen`:""}${reserve?` · Reserve ${fmt(roundDisplayAmount(reserve,x.u))} ${esc(x.u)}`:""} · aktiv ca. ${x.active} Min.${x.passive?` · Gar/Wartezeit ca. ${x.passive} Min.`:""} · ${x.events.map(e=>esc(e.n)).join(", ")}</div></span></label></div>`;
   }).join("")}</div>`).join("");
   $$(".pcheck").forEach(c=>c.onchange=async()=>{
     let ks=c.dataset.k.split(",").filter(Boolean).map(decodeURIComponent);
@@ -399,27 +585,36 @@ function renderProduction(){
   })
 }
 
-function renderShopping(){
-  const {events,scope}=renderEventFilter("shop");
+function purchaseRows(events){
   // Use the production plan's grouping and rounding. Work on different prep
   // dates cannot share a batch, but the ingredient order can still be combined.
   const contributions=groupedTasks(events).flatMap(({r,plan})=>
-    plan?r.a.map(i=>({
+    plan?r.a.filter(usableIngredient).map(i=>({
       name:i.n,amount:i.a*plan.finalFactor,unit:i.u,category:i.c,
       pack:i.pack||0,packUnit:i.packUnit||i.u
     })):[]
   );
-  let a=aggregateIngredients(contributions).map(i=>({...i,cat:cat(i.name,i.category)}));
+  return aggregateIngredients(contributions).map(i=>({...i,cat:cat(i.name,i.category)}));
+}
+function purchaseRowAmount(i){
+  const amount=roundDisplayAmount(i.a,i.u),purchase=calculatePurchase(amount,i.u,i.packOptions);
+  return {amount,purchase,primaryAmount:purchase.kind==="packed"?purchase.ordered:amount,
+    primaryUnit:purchase.kind==="packed"?purchase.need.u:i.u};
+}
+function renderShopping(){
+  const {events,scope}=renderEventFilter("shop");
+  renderEventWarnings("shoppingCheck",events);
+  let a=purchaseRows(events);
   if($("shopSort").value==="alpha")a.sort((x,y)=>x.name.localeCompare(y.name));else a.sort((x,y)=>x.cat.localeCompare(y.cat)||x.name.localeCompare(y.name));
   if(!a.length){$("shoppingOut").innerHTML="Kein Einkaufsbedarf.";S.shop=S.shop.filter(k=>!k.startsWith(`${scope}|`));save();return}
   const activeKeys=[];
   const groupedByCategory=$("shopSort").value!=="alpha";
   let line=i=>{
-    let amount=roundDisplayAmount(i.a,i.u),purchase=calculatePurchase(amount,i.u,i.packOptions);
-    let primaryAmount=amount,primaryUnit=i.u,action="Bedarf",details=[],warning=false;
+    const {amount,purchase,primaryAmount,primaryUnit}=purchaseRowAmount(i);
+    let action="Bedarf",details=[],warning=false;
     if(!groupedByCategory)details.push(i.cat);
     if(purchase.kind==="packed"){
-      primaryAmount=purchase.ordered;primaryUnit=purchase.need.u;action="bestellen";
+      action="bestellen";
       if(purchase.over)details.push(`Bedarf ${fmt(amount)} ${i.u}`);
       details.push(`${purchase.packs} × ${fmt(purchase.pack.amount)} ${purchase.pack.unit}`);
       if(purchase.over)details.push(`Überhang ${fmt(purchase.over)} ${purchase.need.u}`);
@@ -465,7 +660,7 @@ function renderStations(){
     .sort((x,y)=>x.due.localeCompare(y.due)||x.st.localeCompare(y.st)||x.r.n.localeCompare(y.r.n));
   $("stationOut").innerHTML=a.length?a.map(x=>{
     let enc=x.keys.map(encodeURIComponent).join(",");
-    return`<label class=task><input class=stcheck data-k="${enc}" type=checkbox ${x.done?"checked":""}><span><b>${esc(x.r.n)}</b><div class=help>${x.st} · Bedarf ${fmt(roundDisplayAmount(x.rawTarget,x.u))} ${esc(x.u)} → Produktion ${fmt(roundDisplayAmount(x.production,x.u))} ${esc(x.u)} · ${x.events.map(e=>esc(e.n)).join(", ")} · ${dayLabel(x.due)}</div></span></label>`;
+    return`<label class=task><input class=stcheck data-k="${enc}" type=checkbox ${x.done?"checked":""}><span><b>${esc(x.r.n)}</b><div class=help>${x.st} · Bedarf ${fmt(roundDisplayAmount(x.rawTarget,x.u))} ${esc(x.u)} → Produktion ${fmt(roundDisplayAmount(x.production,x.productionUnit))} ${esc(x.productionUnit)} · ${x.events.map(e=>esc(e.n)).join(", ")} · ${dayLabel(x.due)}</div></span></label>`;
   }).join(""):"Keine Aufgaben.";
   $$(".stcheck").forEach(c=>c.onchange=async()=>{
     let ks=c.dataset.k.split(",").filter(Boolean).map(decodeURIComponent);
@@ -550,9 +745,9 @@ function renderFunctionReview(o){
   $("frNotes").value=o.notes||"";
   let menu=o.d||[];
   $("functionDishReview").innerHTML=menu.length?menu.map((name,i)=>{
-    let best=bestDishMatch(name),score=best?.score||0,cls=score>=.78?"ok":score>=.45?"warn":"err";
-    let opts=['<option value="">Nicht zugeordnet</option>',...S.d.map(d=>`<option value="${d.id}" ${best&&best.d.id===d.id&&score>=.45?"selected":""}>${esc(d.n)}</option>`)].join("");
-    return `<div class="mini functionDishRow" data-source="${esc(name)}"><div class=row><div><b>${esc(name)}</b><div class=help>${score>=.78?"Sicher erkannt":score>=.45?"Ähnliche Zuordnung gefunden":"Kein passendes Gericht gefunden"}</div></div><span class="${cls}">${Math.round(score*100)}%</span></div><select class=functionDishSelect data-i="${i}">${opts}</select></div>`;
+    let best=bestDishMatch(name),score=best?.score||0,cls=score>=1?"ok":score>=.45?"warn":"err";
+    let opts=['<option value="">Nicht zugeordnet</option>',...S.d.map(d=>`<option value="${d.id}" ${best&&best.d.id===d.id&&score===1?"selected":""}>${esc(d.n)}</option>`)].join("");
+    return `<div class="mini functionDishRow" data-source="${esc(name)}"><div class=row><div><b>${esc(name)}</b><div class=help>${score===1?"Sicher erkannt":score>=.45?`Vorschlag: ${esc(best.d.n)}. Bitte manuell auswählen.`:"Kein passendes Gericht gefunden"}</div></div><span class="${cls}">${Math.round(score*100)}%</span></div><select class=functionDishSelect data-i="${i}">${opts}</select></div>`;
   }).join(""):'<div class=warn>Kein Menü erkannt. Du kannst das Event trotzdem anlegen und Gerichte später ergänzen.</div>';
   $("functionResult").innerHTML=`<div class=ok>Analyse fertig: ${o.d.length} Menüposition(en) gefunden. Bitte kurz prüfen.</div>`;
 }
@@ -595,13 +790,15 @@ $("createFunctionEvent").onclick=async()=>{
   let n=$("frName").value.trim(),date=$("frDate").value,p=+$("frPax").value;
   if(!validPax(p)){$("functionCreateStatus").innerHTML=`<div class=err>${paxError}</div>`;return}
   if(!n||!date){$("functionCreateStatus").innerHTML='<div class=err>Name und Datum müssen vorhanden sein.</div>';return}
-  let ds=$$(".functionDishSelect").map(x=>x.value).filter(Boolean);
+  const choices=$$(".functionDishSelect");
+  const ds=[...new Set(choices.map(x=>x.value).filter(Boolean))];
+  const unassignedDishes=choices.filter(x=>!x.value).map(x=>x.closest(".functionDishRow").dataset.source);
   let meta={
     service:$("frService").value.trim(),
     location:$("frLocation").value.trim(),
     contact:$("frContact").value.trim(),
     allergies:$("frAllergies").value.trim(),
-    notes:$("frNotes").value.trim()
+    notes:$("frNotes").value.trim(),unassignedDishes
   };
   S.e.push({id:uid(),n,date,p,ds,meta});
   await save();renderAll();
