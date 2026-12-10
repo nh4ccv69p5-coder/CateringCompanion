@@ -38,3 +38,28 @@ Test dafür: `node tests/today-prep.browser.cjs`.
 
 Neue Tests: `node --test tests/*.test.js` und auf dem lokalen Server
 `node tests/event-optimizations.browser.cjs`.
+
+## Rezept-Schnellimport (V11.5)
+
+Unter **Mehr → Rezepte → Zutaten aus Text übernehmen** eine Liste einfügen,
+die Vorschau prüfen und erkannte Zeilen anhängen. Vorhandene Zutaten bleiben
+stehen. Uneindeutige Zeilen werden separat angezeigt; gespeichert wird erst
+über **Rezept speichern**. Der Import liest Text, keine Fotos oder PDFs.
+
+## Vorrat (V11.6)
+
+Unter **Einkauf → Vorrat** Mengen eintragen. **Vorrat abziehen** zieht nur
+passende Zutaten und Einheiten ab, bevor auf volle Einkaufspackungen gerundet
+wird. In einer Sammelliste wird derselbe Vorrat nur einmal berücksichtigt.
+Der Bestand bleibt unverändert: Einzel-Event-Listen sind unabhängige
+Berechnungen, keine Reservierungen. Die Vergleichsvorschau am Event zeigt
+weiterhin den Bedarf ohne Vorrat.
+
+## Einkaufslisten-Export (V11.7)
+
+**Einkauf als CSV exportieren** speichert die aktuell ausgewählte Einzel- oder
+Sammelliste. Sortierung, berücksichtigter Vorrat, Bestellmengen, Status und
+Warnhinweise werden übernommen. Die CSV nutzt Semikolon, Dezimalkomma und
+UTF-8, damit sie sich in gängigen deutschsprachigen Tabellenprogrammen öffnen
+lässt.
+Mobiler Ablauf für V11.5–11.7: `node tests/kitchen-updates.browser.cjs`.

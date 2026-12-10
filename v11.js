@@ -21,8 +21,8 @@ function inferCategory(r){
 }
 function ensureV11UI(){
   const ver=document.querySelector(".ver");
-  if(ver) ver.textContent="V11.4";
-  document.title="CateringCompanion V11.4";
+  if(ver) ver.textContent="V11.7";
+  document.title="CateringCompanion V11.7";
 
   if(!$("rcat")){
     const stationLabel=$("rst")?.parentElement;
@@ -63,6 +63,7 @@ function scaledIngredients(r,target){
 const originalStartRecipe = startRecipe;
 startRecipe = function(id){
   originalStartRecipe(id);
+  resetQuickRecipeImport();
   const r=S.r.find(x=>x.id===id);
   if(r && $("rcat")) $("rcat").value=r.catg||"Sonstiges";
   setPrepRows(r?.prep);
@@ -71,6 +72,7 @@ startRecipe = function(id){
 const originalCancelRecipe = cancelRecipe;
 cancelRecipe = function(){
   originalCancelRecipe();
+  resetQuickRecipeImport();
   setPrepRows();
   if($("rcat")) $("rcat").value="Sonstiges";
 };

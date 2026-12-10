@@ -100,5 +100,26 @@
     return{kind:"packed",need,pack,packs,ordered,over};
   }
 
-  return{cleanIngredientName,normalizeUnit,normalizeAmount,canonicalIngredient,aggregateIngredients,calculatePurchase};
+  function normalizeStock(items){
+    const indexed=new Map();
+    for(const entry of Array.isArray(items)?items:[]){
+      const name=cleanIngredientName(entry?.name);
+      const canonical=canonicalIngredient(name);
+      const amount=normalizeAmount(entry?.amount,entry?.unit);
+      if(!canonical||!Number.isFinite(amount.a)||amount.a<=0||!["kg","l","stk"].includes(amount.u))continue;
+      if(amount.u==="stk"&&!Number.isSafeInteger(amount.a))continue;
+      indexed.set(JSON.stringify([canonical,amount.u]),{name:PREFERRED_NAMES[canonical]||name,canonical,amount:amount.a,unit:amount.u});
+    }
+    return [...indexed.values()];
+  }
+
+  function deductStock(row,available){
+    const gross=Number(row.a)||0;
+    const stock=available.find(x=>x.canonical===row.canonical&&x.unit===row.u)?.amount||0;
+    const used=Math.min(Math.max(0,gross),stock);
+    const rest=gross-used;
+    return {used,rest:rest<=1e-9?0:rest};
+  }
+
+  return{cleanIngredientName,normalizeUnit,normalizeAmount,canonicalIngredient,aggregateIngredients,calculatePurchase,normalizeStock,deductStock};
 });
