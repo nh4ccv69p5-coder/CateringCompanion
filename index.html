@@ -1,5 +1,5 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V12.4</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
-<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V12.4</span></header>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V12.4.1</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
+<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V12.4.1</span></header>
 <nav id="nav"><button class="on" data-p="today">Heute</button><button data-p="events">Events</button><button data-p="production">Produktion</button><button data-p="shopping">Einkauf</button><button data-p="more">Mehr</button></nav>
 
 <section id="today" class="page on"><div class="hero"><small>PRODUKTIONSCOCKPIT</small><h2 id="todayTitle">Heute</h2><p>Was wirklich ansteht – nach Posten sortiert.</p><div id="stats" class="stats"></div></div>
@@ -70,7 +70,7 @@
   <button id="addRecipePrep" type="button" class="small">+ Schritt hinzufügen</button>
 </fieldset><button id="saveRecipe" class="primary">Rezept speichern</button><div id="recipeStatus" aria-live="polite"></div></div><input id="recipeSearch" placeholder="Rezepte durchsuchen …"><div id="recipeCards"></div></div>
 
-<div id="sub-dishes" class="sub"><div class="card dish-list"><div class="row"><h3>Gespeicherte Gerichte</h3><button id="newDish" class="small" type="button">Neues Gericht</button></div><label>Gerichte suchen<input id="dishSearch" placeholder="Gerichte durchsuchen …"></label><div class="dish-demo"><button id="addDemoDishes" type="button" class="small">3 Demo-Gerichte hinzufügen</button><p class="hint">Fügt gekennzeichnete Beispiele mit Rezepten hinzu. Vorhandene Gerichte und Events bleiben unverändert.</p><p id="demoDishStatus" aria-live="polite"></p></div><div id="dishCards"></div></div><div class="card"><div id="dishBanner" class="banner"><span id="dishBannerText"></span><button id="cancelDish" class="small">Abbrechen</button></div><h3 id="dishTitle" class="editor-title" tabindex="-1">Gericht bauen</h3><p id="dishUsage" class="help" hidden></p><label>Gerichtname<input id="dn" placeholder="Geschmorte Rinderbacke"></label><div class="componentHead"><span></span><span>Komponente</span><span>Menge/Pax</span><span>Einheit</span></div><div id="dishComponents"></div><p class="hint">Beispiel: Püree 0,18 kg/Pax · Jus 0,08 L/Pax.</p><button id="saveDish" class="primary">Gericht speichern</button><div id="dishStatus" aria-live="polite"></div></div></div>
+<div id="sub-dishes" class="sub"><div class="card dish-list"><div class="row"><h3 id="dishListTitle" class="editor-title" tabindex="-1">Gespeicherte Gerichte</h3><button id="newDish" class="small" type="button">Neues Gericht</button></div><label>Gerichte suchen<input id="dishSearch" placeholder="Gerichte durchsuchen …"></label><div class="dish-demo"><button id="addDemoDishes" type="button" class="small">3 Demo-Gerichte hinzufügen</button><p class="hint">Fügt gekennzeichnete Beispiele mit Rezepten hinzu. Vorhandene Gerichte und Events bleiben unverändert.</p><p id="demoDishStatus" aria-live="polite"></p></div><p id="dishListStatus" aria-live="polite"></p><div id="dishCards"></div></div><div class="card"><div id="dishBanner" class="banner"><span id="dishBannerText"></span><button id="cancelDish" class="small">Abbrechen</button></div><h3 id="dishTitle" class="editor-title" tabindex="-1">Gericht bauen</h3><p id="dishUsage" class="help" hidden></p><label>Gerichtname<input id="dn" placeholder="Geschmorte Rinderbacke"></label><div class="componentHead"><span></span><span>Komponente</span><span>Menge/Pax</span><span>Einheit</span></div><div id="dishComponents"></div><p class="hint">Beispiel: Püree 0,18 kg/Pax · Jus 0,08 L/Pax.</p><button id="saveDish" class="primary">Gericht speichern</button><div id="dishStatus" aria-live="polite"></div></div></div>
 
 <div id="sub-stations" class="sub"><div class="card g2"><label>Posten<select id="stationFilter"><option value="">Alle</option></select></label><label>Zeitraum<select id="stationRange"><option value="today">Heute</option><option value="tomorrow">Morgen</option><option value="week">Diese Woche</option></select></label></div><div id="stationOut" class="card"></div></div>
 
@@ -125,6 +125,20 @@
   </div>
 </div>
 </section>
+<dialog id="dishDeleteDialog" aria-labelledby="dishDeleteTitle" aria-describedby="dishDeleteMessage">
+ <h2 id="dishDeleteTitle">Gericht löschen?</h2>
+ <p id="dishDeleteMessage"></p>
+ <div id="dishDeleteLinked" hidden>
+  <ul id="dishDeleteEvents"></ul>
+  <p class="hint">Auch ältere Events können noch verknüpft sein. Unter Events → Eventanzeige → Alle findest du sie.</p>
+  <label class="dish-delete-detach"><input type="checkbox" id="dishDeleteDetach"> Das Gericht aus diesen Events entfernen. Events und gespeicherte Angebote behalten.</label>
+ </div>
+ <div class="toolbar">
+  <button id="dishDeleteCancel" type="button" class="small" autofocus>Abbrechen</button>
+  <button id="dishDeleteConfirm" type="button" class="danger">Gericht löschen</button>
+ </div>
+ <p id="dishDeleteStatus" role="status"></p>
+</dialog>
 <dialog id="eventQuoteDialog" aria-labelledby="eventQuoteTitle">
  <div class="row"><h2 id="eventQuoteTitle">Angebots<wbr>kalkulation</h2><button id="eventQuoteClose" type="button" class="small">Schließen</button></div>
  <p id="eventQuoteContext"></p>

@@ -197,3 +197,11 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .dish-demo{padding:9px 0;margin-top:6px;border-bottom:1px solid var(--line)}
 #demoDishStatus:empty{display:none}
 #demoDishStatus{font-size:12px;margin:6px 0 0}
+
+#dishDeleteDialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);width:min(92vw,535px);max-height:88dvh;overflow:auto;padding:16px;overflow-wrap:anywhere}
+#dishDeleteDialog::backdrop{background:#0009}
+#dishDeleteTitle{margin:.25em 0}
+#dishDeleteEvents{padding-left:22px}
+.dish-delete-detach{display:flex;align-items:flex-start;gap:8px;margin:12px 0}
+.dish-delete-detach input{flex:0 0 20px;width:20px;height:20px;margin-top:1px}
+#dishDeleteStatus:empty,#dishListStatus:empty{display:none}
