@@ -182,3 +182,18 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .review-under{color:#bfe6c7}
 #reviewNote{min-height:60px;margin-bottom:8px;resize:vertical}
 #reviewStatus:empty{display:none}
+
+.editor-title{scroll-margin-top:70px}
+.editor-title:focus{outline:none}
+.editor-title:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.dish-list h3{margin:0}
+.component-name,.event-dish-row .task{min-width:0;overflow-wrap:anywhere}
+.event-dish-row{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:3px 0}
+.event-dish-row .task{flex:1;border:0}
+.event-dish-row .help{display:block}
+.event-dish-row button{flex:none}
+.componentRow [aria-invalid=true]{border-color:var(--danger)}
+.banner{scroll-margin-top:70px}
+.dish-demo{padding:9px 0;margin-top:6px;border-bottom:1px solid var(--line)}
+#demoDishStatus:empty{display:none}
+#demoDishStatus{font-size:12px;margin:6px 0 0}

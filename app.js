@@ -172,20 +172,34 @@ $("applyRecipeImport").onclick=()=>{
   output.focus({preventScroll:true});
 };
 
-function parseIng(t){
-  return t.split(/\r?\n/).map(l=>{
-    let p=l.split("|").map(x=>x.trim());
-    let a=parseFloat((p[1]||"").replace(",","."));
-    let pack=parseFloat((p[4]||"").replace(",","."));
-    if(!(p.length>=3&&p[0]&&isFinite(a)&&p[2]))return null;
-    return {n:p[0],a,u:normUnit(p[2]),c:p[3]||"",pack:isFinite(pack)?pack:0,packUnit:normUnit(p[5]||p[2])};
-  }).filter(Boolean)
+function editorNumber(input){
+  const value=String(input??"").trim();
+  return /^\d+(?:[.,]\d+)?(?:e[+-]?\d+)?$/iu.test(value)?Number(value.replace(",",".")):NaN;
+}
+function readIngredients(text){
+  const rows=[],invalid=[];
+  String(text).split(/\r?\n/).forEach((line,index)=>{
+    if(!line.trim())return;
+    const [name,amount,unit,category,quantity,packUnit,...extra]=line.split("|").map(x=>x.trim());
+    const a=editorNumber(amount),pack=quantity?editorNumber(quantity):0;
+    if(!name||!unit||!(a>0&&Number.isFinite(a))||!Number.isFinite(pack)||extra.length){
+      invalid.push(index+1);return;
+    }
+    rows.push({n:name,a,u:normUnit(unit),c:category||"",pack,packUnit:normUnit(packUnit||unit)});
+  });
+  return {rows,invalid};
 }
 function factor(r,target,u){
-  if(!Number.isFinite(target)||target<=0||!Number.isFinite(Number(r.y))||Number(r.y)<=0||!r.u)return null;
-  if(u===r.u)return target/r.y;
-  if(u==="pax"&&Number.isFinite(Number(r.p))&&Number(r.p)>0)return target/r.p;
-  return null;
+  const basis=Number(r.y);
+  if(!Number.isFinite(target)||target<=0||!Number.isFinite(basis)||basis<=0||!r.u||!u)return null;
+  let value=null;
+  if(u===r.u)value=target/basis;
+  else if(u==="pax"&&Number.isFinite(Number(r.p))&&Number(r.p)>0)value=target/r.p;
+  else{
+    const from=norm(target,u),to=norm(basis,r.u);
+    if(from.u===to.u&&to.a>0)value=from.a/to.a;
+  }
+  return Number.isFinite(value)&&value>0?value:null;
 }
 const validPax=p=>Number.isSafeInteger(p)&&p>0;
 const paxError="Bitte eine ganze Gästezahl größer als 0 eingeben.";
@@ -209,12 +223,34 @@ function eventTasks(e){
 }
 function plannedFactor(t){let f=t.f;if(f==null)return null;let mult=1+(Number(t.r.buf||0)+Number(t.r.waste||0))/100;f*=mult;if(t.r.roundBatch)f=ceilStable(f);return f}
 function taskKey(e,t){return e.id+"_"+t.r.id+"_"+t.u}
-function invalidateEventTasks(eventId){S.x=S.x.filter(k=>!k.startsWith(eventId+"_"))}
-function invalidateRecipeTasks(recipeId){
-  const dishIds=S.d.filter(d=>d.c.some(c=>c.id===recipeId)).map(d=>d.id);
-  S.e.filter(e=>e.ds.some(id=>dishIds.includes(id))).forEach(e=>invalidateEventTasks(e.id));
+function productionSnapshot(events){
+  const signatures=new Map();
+  if(!S.x.length)return signatures;
+  const done=new Set(S.x),recipeSignatures=new Map();
+  for(const event of events)for(const task of eventTasks(event)){
+    const key=taskKey(event,task),r=task.r;
+    if(!done.has(key))continue;
+    if(!recipeSignatures.has(r.id)){
+      const ingredients=r.a.map(i=>{
+        const {a,u}=norm(Number(i.a),i.u);
+        return JSON.stringify([canon(i.n),a,u]);
+      }).sort();
+      recipeSignatures.set(r.id,[station(r),Number(r.y),r.u,Number(r.active??r.pm??0),Number(r.passive||0),
+        Number(r.buf||0),Number(r.waste||0),!!r.roundBatch,ingredients]);
+    }
+    signatures.set(key,JSON.stringify([task.due,task.target,task.f,recipeSignatures.get(r.id)]));
+  }
+  return signatures;
 }
-function invalidateDishTasks(dishId){S.e.filter(e=>e.ds.includes(dishId)).forEach(e=>invalidateEventTasks(e.id))}
+function resetChangedProduction(before,events){
+  if(!before.size)return;
+  const after=productionSnapshot(events);
+  S.x=S.x.filter(key=>!before.has(key)||before.get(key)===after.get(key));
+}
+function eventsWithRecipe(recipeId){
+  const dishes=new Set(S.d.filter(d=>d.c.some(c=>c.id===recipeId)).map(d=>d.id));
+  return S.e.filter(e=>e.ds.some(id=>dishes.has(id)));
+}
 function ceilStable(value){
   const near=Math.round(value);
   return near>0&&Math.abs(value-near)<=Math.max(1,Math.abs(value))*8*Number.EPSILON?near:Math.ceil(value);
@@ -452,7 +488,14 @@ function renderPrepPlan(events,stationFilter){
   attachPrepChecks(output,$("planPrepOpen"));
 }
 
-function nav(p){if(p==="today")renderToday();$$("nav button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));$$(".page").forEach(x=>x.classList.toggle("on",x.id===p));window.scrollTo({top:0,behavior:"smooth"})}$$("nav button").forEach(b=>b.onclick=()=>nav(b.dataset.p));
+function nav(p,scroll=true){if(p==="today")renderToday();$$("nav button").forEach(b=>b.classList.toggle("on",b.dataset.p===p));$$(".page").forEach(x=>x.classList.toggle("on",x.id===p));if(scroll)window.scrollTo({top:0,behavior:"smooth"})}$$("nav button").forEach(b=>b.onclick=()=>nav(b.dataset.p));
+function focusEditor(id){
+  const heading=$(id);
+  const banner=heading.previousElementSibling;
+  const anchor=banner?.matches(".banner.on")?banner:heading;
+  anchor.scrollIntoView({block:"start",behavior:"auto"});
+  heading.focus({preventScroll:true});
+}
 function sub(p){$$(".subnav button").forEach(b=>b.classList.toggle("on",b.dataset.s===p));$$(".sub").forEach(x=>x.classList.toggle("on",x.id==="sub-"+p))}$$(".subnav button").forEach(b=>b.onclick=()=>sub(b.dataset.s));
 
 function renderToday(){
@@ -1024,8 +1067,10 @@ function fillEventDetails(meta={}){
 
 function renderEvents(){
   const checked=new Set($$(".dishPick:checked").map(input=>input.value));
-  $("eventChoices").innerHTML=S.d.length?S.d.map(d=>`<label class=task><input class=dishPick type=checkbox value="${d.id}"><span><b>${esc(d.n)}</b><div class=help>${d.c.length} Komponenten</div></span></label>`).join("") :"<div class=warn>Erst ein Gericht anlegen.</div>";
+  $("eventChoices").innerHTML=S.d.length?S.d.map(d=>`<div class="event-dish-row"><label class=task><input class=dishPick type=checkbox value="${esc(d.id)}"><span><b>${esc(d.n)}</b><span class=help>${d.c.length} Komponenten</span></span></label>
+    <button class="small edit-event-dish" type="button" data-id="${esc(d.id)}" aria-label="Gericht ${esc(d.n)} bearbeiten">Gericht bearbeiten</button></div>`).join("") :"<div class=warn>Erst ein Gericht anlegen.</div>";
   $$(".dishPick").forEach(input=>input.checked=checked.has(input.value));
+  $$(".edit-event-dish").forEach(button=>button.onclick=()=>startDish(button.dataset.id,true));
   renderEventCards();
 }
 function renderEventCards(){
@@ -1053,11 +1098,12 @@ $("eservice").oninput=()=>{
 };
 $("clearEventService").onclick=()=>{fillEventService("");$("eservice").focus();};
 
-function startEventEdit(id){let e=S.e.find(x=>x.id===id);if(!e)return;editE=id;$("en").value=e.n;$("ed").value=e.date;$("ep").value=e.p;fillEventService(e.meta?.service);fillEventDetails(e.meta);renderPendingDishes(pendingDishes(e));$("previewEventChanges").hidden=false;$("eventChangePreview").hidden=true;$$(".dishPick").forEach(x=>x.checked=e.ds.includes(x.value));$("eventTitle").textContent="Event bearbeiten";$("eventBannerText").textContent="Bearbeitungsmodus: "+e.n;$("eventBanner").classList.add("on");$("saveEvent").textContent="Änderungen speichern";nav("events")}
+function startEventEdit(id){let e=S.e.find(x=>x.id===id);if(!e)return;editE=id;$("en").value=e.n;$("ed").value=e.date;$("ep").value=e.p;fillEventService(e.meta?.service);fillEventDetails(e.meta);renderPendingDishes(pendingDishes(e));$("previewEventChanges").hidden=false;$("eventChangePreview").hidden=true;$$(".dishPick").forEach(x=>x.checked=e.ds.includes(x.value));$("eventTitle").textContent="Event bearbeiten";$("eventBannerText").textContent="Bearbeitungsmodus: "+e.n;$("eventBanner").classList.add("on");$("saveEvent").textContent="Änderungen speichern";nav("events",false);focusEditor("eventTitle")}
 function cancelEvent(){editE=null;$("eventStatus").textContent="";$("en").value="";$("ed").value="";$("ep").value=100;fillEventService("");fillEventDetails();renderPendingDishes([]);$("previewEventChanges").hidden=true;$("eventChangePreview").hidden=true;$$(".dishPick").forEach(x=>x.checked=false);$("eventTitle").textContent="Neues Event";$("eventBanner").classList.remove("on");$("saveEvent").textContent="Event speichern"}$("cancelEvent").onclick=cancelEvent;
 $("saveEvent").onclick=async()=>{
+  if($("saveEvent").disabled)return;
   const index=S.e.findIndex(e=>e.id===editE),old=S.e[index],candidate=eventDraft(old);
-  const {n,date,p,ds}=candidate;
+  const {n,date,p,ds}=candidate,previousEvents=S.e,previousChecks=S.x;
   if(!validPax(p)){$("eventStatus").innerHTML=`<div class=err>${paxError}</div>`;return;}
   if(!n||!date||(!old&&!ds.length)){$("eventStatus").innerHTML="<div class=err>Bitte alle Pflichtfelder ausfüllen.</div>";return;}
   if(old){
@@ -1067,12 +1113,18 @@ $("saveEvent").onclick=async()=>{
       const change=compareEventPlans(old,updated);
       updated.planChange=(change.production.length||change.purchase.length||old.p!==p)?change:undefined;
     }
-    S.e[index]=updated;
-    if(changedPlan||old.date!==date)invalidateEventTasks(old.id);
-  }else S.e.push({id:uid(),...candidate});
-  cancelEvent();
-  await save();
-  renderAll();
+    const before=changedPlan||old.date!==date?productionSnapshot([old]):null;
+    S.e=S.e.map(e=>e.id===old.id?updated:e);
+    if(before)resetChangedProduction(before,[updated]);
+  }else S.e=[...S.e,{id:uid(),...candidate}];
+  $("saveEvent").disabled=true;$("cancelEvent").disabled=true;
+  try{await save();}
+  catch(error){
+    S.e=previousEvents;S.x=previousChecks;
+    if(!(error instanceof StorageConflict))$("eventStatus").textContent="Event wurde nicht gespeichert. Deine Eingaben sind noch da.";
+    return;
+  }finally{$("saveEvent").disabled=false;$("cancelEvent").disabled=false;}
+  cancelEvent();renderAll();$("eventStatus").textContent=`„${n}“ gespeichert.`;
 };
 async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie",planChange:undefined};delete c.offers;delete c.offerDecisions;delete c.costReview;S.e.push(c);await save();renderAll();startEventEdit(c.id)}
 async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?${e.offers?.length?" Seine Angebotsstände werden ebenfalls gelöscht.":""}${e.costReview?" Seine Soll-Ist-Kosten werden ebenfalls gelöscht.":""}`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|")&&!k.startsWith("stock:"+eventScope(id)+"|"));await save();renderAll()}
@@ -1302,9 +1354,37 @@ function renderShopping(){
 }
 
 function renderRecipes(){let q=($("recipeSearch")?.value||"").toLowerCase(),list=S.r.filter(r=>!q||r.n.toLowerCase().includes(q)||station(r).toLowerCase().includes(q));$("recipeCards").innerHTML=list.length?list.map(r=>`<div class=mini><div class=row><div><b>${esc(r.n)}</b><div class=help>${station(r)} · ${fmt(r.y)} ${esc(r.u)}</div></div><span class=badge>${r.a.length} Zutaten</span></div><div class=toolbar><button class=redit data-id="${r.id}">Bearbeiten</button><button class=rdup data-id="${r.id}">Duplizieren</button><button class="rdel danger" data-id="${r.id}">Löschen</button></div></div>`).join(""):"Noch keine Rezepte." ;$$(".redit").forEach(b=>b.onclick=()=>startRecipe(b.dataset.id));$$(".rdup").forEach(b=>b.onclick=()=>dupRecipe(b.dataset.id));$$(".rdel").forEach(b=>b.onclick=()=>delRecipe(b.dataset.id))}
-function startRecipe(id){let r=S.r.find(x=>x.id===id);if(!r)return;editR=id;let affected=S.d.filter(d=>d.c.some(c=>c.id===id)).map(d=>d.id);let count=S.e.filter(e=>e.date>=todayISO()&&e.ds.some(x=>affected.includes(x))).length;if(count)alert(`Hinweis: Dieses Rezept beeinflusst ${count} kommende Event(s). Produktion und Einkauf werden nach dem Speichern neu berechnet.`);$("rn").value=r.n;$("rst").value=r.st||"";$("ry").value=r.y;$("ru").value=r.u;$("rp").value=r.p||"";$("rpd").value=r.pd||0;$("ractive").value=r.active??r.pm??0;$("rpassive").value=r.passive||0;$("rbuf").value=r.buf||0;$("rwaste").value=r.waste||0;$("rround").checked=!!r.roundBatch;$("ring").value=r.a.map(i=>`${i.n} | ${i.a} | ${i.u}${i.c||i.pack?` | ${i.c||""}`:""}${i.pack?` | ${i.pack} | ${i.packUnit||i.u}`:""}`).join("\n");$("recipeTitle").textContent="Rezept bearbeiten";$("recipeBannerText").textContent="Bearbeitungsmodus: "+r.n;$("recipeBanner").classList.add("on");$("saveRecipe").textContent="Änderungen speichern";sub("recipes")}
-function cancelRecipe(){editR=null;$("rn").value="";$("rst").value="";$("ry").value=10;$("ru").value="kg";$("rp").value="";$("rpd").value=1;$("ractive").value=30;$("rpassive").value=0;$("rbuf").value=0;$("rwaste").value=0;$("rround").checked=false;$("ring").value="";$("recipeTitle").textContent="Neues Rezept";$("recipeBanner").classList.remove("on");$("saveRecipe").textContent="Rezept speichern"}$("cancelRecipe").onclick=cancelRecipe;
-$("saveRecipe").onclick=async()=>{let n=$("rn").value.trim(),y=+$("ry").value,a=parseIng($("ring").value);if(!n||!y||!a.length)return $("recipeStatus").innerHTML="<div class=err>Name, Ausbeute und Zutaten fehlen.</div>";let v={n,st:$("rst").value.trim(),y,u:$("ru").value,p:+$("rp").value||null,pd:+$("rpd").value||0,active:+$("ractive").value||0,passive:+$("rpassive").value||0,buf:+$("rbuf").value||0,waste:+$("rwaste").value||0,roundBatch:$("rround").checked,a};if(editR){let i=S.r.findIndex(x=>x.id===editR);S.r[i]={...S.r[i],...v};invalidateRecipeTasks(S.r[i].id)}else S.r.push({id:uid(),...v});cancelRecipe();await save();renderAll()};
+const editorUnits={kg:"kg",g:"g",l:"Liter",ml:"ml",cl:"cl",dl:"dl",stk:"Stück",pax:"Pax"};
+function unitLabel(unit){return Object.hasOwn(editorUnits,unit)?editorUnits[unit]:unit;}
+function recipeUnitSelect(value="kg"){
+  $("ru").replaceChildren(...[...new Set([...Object.keys(editorUnits),value])].filter(Boolean).map(unit=>new Option(unitLabel(unit),unit)));
+  $("ru").value=value;
+}
+function startRecipe(id){
+  const r=S.r.find(x=>x.id===id);if(!r)return;
+  editR=id;
+  const affected=new Set(S.d.filter(d=>d.c.some(c=>c.id===id)).map(d=>d.id));
+  const count=S.e.filter(e=>e.ds.some(id=>affected.has(id))).length;
+  $("recipeUsage").hidden=!count;
+  $("recipeUsage").textContent=count?`Gemeinsames Rezept für ${count} Event(s). Änderungen gelten überall, wo es verwendet wird.`:"";
+  for(const [field,value] of Object.entries({rn:r.n,rst:r.st||"",ry:r.y,rp:r.p||"",rpd:r.pd||0,
+    ractive:r.active??r.pm??0,rpassive:r.passive||0,rbuf:r.buf||0,rwaste:r.waste||0}))$(field).value=value;
+  recipeUnitSelect(r.u||"kg");$("rround").checked=!!r.roundBatch;
+  $("ring").value=r.a.map(i=>`${i.n} | ${i.a} | ${i.u}${i.c||i.pack?` | ${i.c||""}`:""}${i.pack?` | ${i.pack} | ${i.packUnit||i.u}`:""}`).join("\n");
+  $("recipeTitle").textContent="Rezept bearbeiten";
+  $("recipeBannerText").textContent="Bearbeitungsmodus: "+r.n;$("recipeBanner").classList.add("on");
+  $("saveRecipe").textContent="Änderungen speichern";$("recipeStatus").textContent="";
+  nav("more",false);sub("recipes");focusEditor("recipeTitle");
+}
+function cancelRecipe(){
+  editR=null;
+  for(const [field,value] of Object.entries({rn:"",rst:"",ry:10,rp:"",rpd:1,ractive:30,rpassive:0,rbuf:0,rwaste:0,ring:""}))$(field).value=value;
+  recipeUnitSelect();$("rround").checked=false;
+  $("recipeTitle").textContent="Neues Rezept";$("recipeBanner").classList.remove("on");
+  $("recipeUsage").hidden=true;$("recipeStatus").textContent="";$("saveRecipe").textContent="Rezept speichern";
+}
+$("cancelRecipe").onclick=cancelRecipe;
+recipeUnitSelect();
 async function dupRecipe(id){let r=S.r.find(x=>x.id===id);if(!r)return;let c={...r,id:uid(),n:r.n+" – Kopie",a:r.a.map(x=>({...x}))};S.r.push(c);await save();renderAll();startRecipe(c.id)}
 async function delRecipe(id){
   let r=S.r.find(x=>x.id===id);if(!r)return;
@@ -1312,11 +1392,119 @@ async function delRecipe(id){
   if(confirm(`Rezept „${r.n}“ löschen?`)){S.r=S.r.filter(x=>x.id!==id);await save();renderAll()}
 }
 
-function renderDishes(){let dq=($("dishSearch")?.value||"").toLowerCase();$("dishComponents").innerHTML=S.r.length?S.r.map(r=>`<div class=componentRow><input class=cc type=checkbox value="${r.id}"><div><b>${esc(r.n)}</b><div class=help>${station(r)}</div></div><input class=cq type=number step=.001 placeholder="0,18"><select class=cu><option value=kg>kg</option><option value=l>Liter</option><option value=stk>Stück</option><option value=pax>Pax</option></select></div>`).join(""):"<div class=warn>Erst ein Rezept anlegen.</div>";$("dishCards").innerHTML=S.d.filter(d=>!dq||d.n.toLowerCase().includes(dq)).length?S.d.filter(d=>!dq||d.n.toLowerCase().includes(dq)).map(d=>`<div class=mini><div class=row><b>${esc(d.n)}</b><span class=badge>${d.c.length} Komponenten</span></div><div class=toolbar><button class=dedit data-id="${d.id}">Bearbeiten</button><button class=ddup data-id="${d.id}">Duplizieren</button><button class="ddel danger" data-id="${d.id}">Löschen</button></div></div>`).join(""):"Noch keine Gerichte.";$$(".dedit").forEach(b=>b.onclick=()=>startDish(b.dataset.id));$$(".ddup").forEach(b=>b.onclick=()=>dupDish(b.dataset.id));$$(".ddel").forEach(b=>b.onclick=()=>delDish(b.dataset.id))}
-function startDish(id){let d=S.d.find(x=>x.id===id);if(!d)return;editD=id;let count=S.e.filter(e=>e.date>=todayISO()&&e.ds.includes(id)).length;if(count)alert(`Hinweis: Dieses Gericht wird in ${count} kommende(n) Event(s) verwendet. Produktion und Einkauf werden nach dem Speichern neu berechnet.`);$("dn").value=d.n;$$(".componentRow").forEach(r=>{let id=r.querySelector(".cc").value,c=d.c.find(x=>x.id===id);r.querySelector(".cc").checked=!!c;r.querySelector(".cq").value=c?c.q:"";if(c)r.querySelector(".cu").value=c.u});$("dishTitle").textContent="Gericht bearbeiten";$("dishBannerText").textContent="Bearbeitungsmodus: "+d.n;$("dishBanner").classList.add("on");$("saveDish").textContent="Änderungen speichern";sub("dishes")}
-function cancelDish(){editD=null;$("dn").value="";$$(".componentRow").forEach(r=>{r.querySelector(".cc").checked=false;r.querySelector(".cq").value="";r.querySelector(".cu").value="kg"});$("dishTitle").textContent="Gericht bauen";$("dishBanner").classList.remove("on");$("saveDish").textContent="Gericht speichern"}$("cancelDish").onclick=cancelDish;
-$("saveDish").onclick=async()=>{let n=$("dn").value.trim(),c=[];$$(".componentRow").forEach(r=>{let b=r.querySelector(".cc"),q=+r.querySelector(".cq").value,u=r.querySelector(".cu").value;if(b.checked&&q>0)c.push({id:b.value,q,u})});if(!n||!c.length)return $("dishStatus").innerHTML="<div class=err>Name und Komponente fehlen.</div>";if(editD){let i=S.d.findIndex(x=>x.id===editD);S.d[i]={...S.d[i],n,c};invalidateDishTasks(S.d[i].id)}else S.d.push({id:uid(),n,c});cancelDish();await save();renderAll()};
-async function dupDish(id){let d=S.d.find(x=>x.id===id);if(!d)return;let c={...d,id:uid(),n:d.n+" – Kopie",c:d.c.map(x=>({...x}))};S.d.push(c);await save();renderAll();startDish(c.id)}
+let dishReturnToEvent=false,dishSaving=false;
+function componentDraft(){
+  return [...$("dishComponents").querySelectorAll(".componentRow")].map(row=>({
+    id:row.querySelector(".cc").value,checked:row.querySelector(".cc").checked,
+    amount:row.querySelector(".cq").value,u:row.querySelector(".cu").value
+  }));
+}
+function renderDishComponents(draft){
+  const prior=draft??componentDraft();
+  const recipeIds=new Set(prior.map(row=>row.id));
+  const rows=[...prior.filter(row=>row.checked||S.r.some(recipe=>recipe.id===row.id)),...S.r.filter(r=>!recipeIds.has(r.id))
+    .map(r=>({id:r.id,checked:false,amount:"",u:r.u||"kg"}))];
+  $("dishComponents").innerHTML=rows.length?rows.map(row=>{
+    const r=S.r.find(x=>x.id===row.id),name=r?.n||"Fehlendes Rezept",basis=r?.u||"";
+    const compatible=Object.keys(editorUnits).filter(unit=>r&&factor(r,1,unit)!=null);
+    const units=[...new Set([...compatible,basis,row.u].filter(Boolean))];
+    return `<div class="componentRow"><input class=cc type=checkbox value="${esc(row.id)}" aria-label="${esc(name)} auswählen" ${row.checked?"checked":""}>
+      <div class="component-name"><b>${esc(name)}</b><div class="help">${r?`${esc(station(r))} · Basis ${esc(unitLabel(basis))}`:"Abwählen und ein vorhandenes Rezept auswählen."}</div></div>
+      <input class=cq inputmode=decimal placeholder="0,18" aria-label="Menge pro Gast: ${esc(name)}" value="${esc(row.amount)}">
+      <select class=cu aria-label="Einheit: ${esc(name)}">${units.map(unit=>
+        `<option value="${esc(unit)}" ${unit===row.u?"selected":""}>${esc(unitLabel(unit))}</option>`).join("")}</select></div>`;
+  }).join(""):'<div class="warn">Erst ein Rezept anlegen.</div>';
+  for(const row of $("dishComponents").querySelectorAll(".componentRow")){
+    const qty=row.querySelector(".cq"),box=row.querySelector(".cc"),unit=row.querySelector(".cu");
+    qty.oninput=()=>{if(qty.value.trim())box.checked=true;qty.removeAttribute("aria-invalid");$("dishStatus").textContent="";};
+    box.onchange=unit.onchange=()=>{qty.removeAttribute("aria-invalid");$("dishStatus").textContent="";};
+  }
+}
+function renderDishCards(){
+  const q=$("dishSearch").value.trim().toLowerCase(),list=S.d.filter(d=>d.n.toLowerCase().includes(q));
+  $("dishCards").innerHTML=list.length?list.map(d=>`<div class=mini><div class=row><b>${esc(d.n)}</b><span class=badge>${d.demoKey?"Demo · ":""}${d.c.length} Komponenten</span></div>
+    <div class=toolbar><button class=dedit data-id="${esc(d.id)}">Bearbeiten</button><button class=ddup data-id="${esc(d.id)}">Duplizieren</button><button class="ddel danger" data-id="${esc(d.id)}">Löschen</button></div></div>`).join(""):"Keine passenden Gerichte.";
+  $$(".dedit").forEach(b=>b.onclick=()=>startDish(b.dataset.id));
+  $$(".ddup").forEach(b=>b.onclick=()=>dupDish(b.dataset.id));
+  $$(".ddel").forEach(b=>b.onclick=()=>delDish(b.dataset.id));
+}
+$("addDemoDishes").onclick=async()=>{
+  const button=$("addDemoDishes"),status=$("demoDishStatus");
+  if(button.disabled)return;
+  const next=CCDemoMenu.addDemo(S);
+  if(!next.addedDishes){status.textContent="Die drei Demo-Gerichte sind bereits vorhanden.";return;}
+  const oldR=S.r,oldD=S.d;
+  S.r=next.r;S.d=next.d;button.disabled=true;
+  try{await save();}
+  catch(error){
+    S.r=oldR;S.d=oldD;
+    if(!(error instanceof StorageConflict))status.textContent="Demo-Gerichte wurden nicht gespeichert. Bitte erneut versuchen.";
+    return;
+  }finally{button.disabled=false;}
+  $("dishSearch").value="";
+  renderAll();
+  status.textContent=`${next.addedDishes} Demo-Gericht${next.addedDishes===1?"":"e"} hinzugefügt.`;
+};
+function renderDishes(){renderDishComponents();renderDishCards();}
+function startDish(id,fromEvent=false){
+  const d=S.d.find(x=>x.id===id);if(!d)return;
+  editD=id;dishReturnToEvent=fromEvent;
+  const count=S.e.filter(e=>e.ds.includes(id)).length;
+  $("dishUsage").hidden=!count;
+  $("dishUsage").textContent=count?`Gemeinsames Gericht für ${count} Event(s). Änderungen gelten überall. Nur für ein Event? Gericht duplizieren und dort die Kopie wählen.`:"";
+  $("dn").value=d.n;
+  renderDishComponents(d.c.map(c=>({id:c.id,checked:true,amount:String(c.q??"").replace(".",","),u:c.u})));
+  $("dishTitle").textContent="Gericht bearbeiten";$("dishBannerText").textContent="Bearbeitungsmodus: "+d.n;
+  $("dishBanner").classList.add("on");$("cancelDish").textContent=fromEvent?"Zurück zum Event":"Abbrechen";
+  $("saveDish").textContent="Änderungen speichern";$("dishStatus").textContent="";
+  nav("more",false);sub("dishes");focusEditor("dishTitle");
+}
+function cancelDish(){
+  editD=null;dishReturnToEvent=false;$("dn").value="";
+  renderDishComponents([]);$("dishTitle").textContent="Gericht bauen";
+  $("dishBanner").classList.remove("on");$("dishUsage").hidden=true;$("dishStatus").textContent="";
+  $("saveDish").textContent="Gericht speichern";$("cancelDish").textContent="Abbrechen";
+}
+function finishDishEditor(returnToEvent,message=""){
+  cancelDish();
+  if(returnToEvent){
+    nav("events",false);focusEditor("eventTitle");
+    if(message)$("eventStatus").textContent=message;
+  }else if(message){
+    $("dishStatus").textContent=message;
+    focusEditor("dishTitle");
+  }
+}
+$("cancelDish").onclick=()=>finishDishEditor(dishReturnToEvent);
+$("newDish").onclick=()=>{cancelDish();focusEditor("dishTitle")};
+$("saveDish").onclick=async()=>{
+  if(dishSaving)return;
+  const n=$("dn").value.trim(),c=[],status=$("dishStatus");
+  const error=text=>{status.innerHTML=`<p class="err">${esc(text)}</p>`};
+  if(!n){error("Bitte einen Gerichtnamen eingeben.");$("dn").focus();return;}
+  for(const row of $("dishComponents").querySelectorAll(".componentRow")){
+    const box=row.querySelector(".cc"),qty=row.querySelector(".cq"),unit=row.querySelector(".cu");
+    if(!box.checked)continue;
+    const r=S.r.find(r=>r.id===box.value),q=editorNumber(qty.value),u=unit.value;
+    if(!r){error("Ein Rezept fehlt. Bitte die Komponente abwählen oder ersetzen.");box.focus();return;}
+    if(!(Number.isFinite(q)&&q>0)){error(`${r.n}: Bitte eine Menge pro Gast größer als 0 eintragen.`);qty.setAttribute("aria-invalid","true");qty.focus();return;}
+    if(factor(r,q,u)==null){error(`${r.n}: Einheit oder Rezeptbasis passt nicht. Bitte korrigieren.`);unit.focus();return;}
+    c.push({id:r.id,q,u});
+  }
+  if(!c.length){error("Bitte mindestens eine Rezeptkomponente auswählen.");return;}
+  const existing=S.d.find(d=>d.id===editD),prevD=S.d,prevX=S.x,back=dishReturnToEvent;
+  const next=existing?{...existing,n,c}:{id:uid(),n,c};
+  const affected=existing?S.e.filter(e=>e.ds.includes(next.id)):[];
+  const before=productionSnapshot(affected);
+  S.d=existing?S.d.map(d=>d.id===next.id?next:d):[...S.d,next];
+  resetChangedProduction(before,affected);
+  dishSaving=true;$("saveDish").disabled=true;$("cancelDish").disabled=true;
+  try{await save();}
+  catch(e){S.d=prevD;S.x=prevX;if(!(e instanceof StorageConflict))error("Gericht wurde nicht gespeichert. Deine Eingaben sind noch da.");return;}
+  finally{dishSaving=false;$("saveDish").disabled=false;$("cancelDish").disabled=false;}
+  finishDishEditor(back,`„${n}“ gespeichert.`);renderAll();
+};
+async function dupDish(id){let d=S.d.find(x=>x.id===id);if(!d)return;let c={...d,id:uid(),n:d.n+" – Kopie",c:d.c.map(x=>({...x}))};delete c.demoKey;S.d.push(c);await save();renderAll();startDish(c.id)}
 async function delDish(id){let d=S.d.find(x=>x.id===id);if(!d)return;if(S.e.some(e=>e.ds.includes(id)))return alert("Gericht wird noch in einem Event verwendet.");if(confirm(`Gericht „${d.n}“ löschen?`)){S.d=S.d.filter(x=>x.id!==id);await save();renderAll()}}
 
 function renderStations(){
@@ -1587,4 +1775,4 @@ function renderAll(){prunePrepDone();renderToday();renderEvents();renderProducti
   }catch{backupStatus("Der Gerätespeicher ist nicht verfügbar. Änderungen werden möglicherweise nicht gespeichert.",true);}
   renderAll();
 })();
-$("recipeSearch").oninput=renderRecipes;$("dishSearch").oninput=renderDishes;$("eventView").onchange=renderEventCards;$("eventSearch").oninput=renderEventCards;
+$("recipeSearch").oninput=renderRecipes;$("dishSearch").oninput=renderDishCards;$("eventView").onchange=renderEventCards;$("eventSearch").oninput=renderEventCards;
