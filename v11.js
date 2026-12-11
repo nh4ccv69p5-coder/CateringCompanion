@@ -82,6 +82,7 @@ dupRecipe = async function(id){
   const r=S.r.find(x=>x.id===id);
   if(!r)return;
   const c={...r,id:uid(),n:r.n+" – Kopie",fav:false,a:r.a.map(x=>({...x})),prep:(r.prep||[]).map(step=>({...step,id:uid()}))};
+  delete c.demoKey;
   S.r.push(c);
   await save();
   renderAll();
@@ -104,7 +105,7 @@ renderRecipes = function(){
       <div class="row">
         <div>
           <div class="v11title"><b>${esc(r.n)}</b>${r.fav?'<span class="v11star">★</span>':''}</div>
-          <div class="help">${esc(r.catg||"Sonstiges")} · ${esc(station(r))} · Basis ${fmt(r.y)} ${esc(r.u)}${r.p?` = ${fmt(r.p)} Pax`:""}</div>
+          <div class="help">${r.demoKey?"Demo · ":""}${esc(r.catg||"Sonstiges")} · ${esc(station(r))} · Basis ${fmt(r.y)} ${esc(r.u)}${r.p?` = ${fmt(r.p)} Pax`:""}</div>
         </div>
         <span class="badge">${r.a.length} Zutaten</span>
       </div>
@@ -168,8 +169,10 @@ $("saveRecipe").onclick=async()=>{
   };
   const old=S.r.find(r=>r.id===editR),prevR=S.r,prevX=S.x;
   const next=old?{...old,...v}:{id:uid(),fav:false,...v};
+  const affected=old?eventsWithRecipe(next.id):[];
+  const before=productionSnapshot(affected);
   S.r=old?S.r.map(r=>r.id===next.id?next:r):[...S.r,next];
-  if(old)invalidateRecipeTasks(next.id);
+  resetChangedProduction(before,affected);
   $("saveRecipe").disabled=true;$("cancelRecipe").disabled=true;
   try{await save();}
   catch(error){

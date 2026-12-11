@@ -194,3 +194,6 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .event-dish-row button{flex:none}
 .componentRow [aria-invalid=true]{border-color:var(--danger)}
 .banner{scroll-margin-top:70px}
+.dish-demo{padding:9px 0;margin-top:6px;border-bottom:1px solid var(--line)}
+#demoDishStatus:empty{display:none}
+#demoDishStatus{font-size:12px;margin:6px 0 0}

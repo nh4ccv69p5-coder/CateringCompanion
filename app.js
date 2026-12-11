@@ -223,12 +223,34 @@ function eventTasks(e){
 }
 function plannedFactor(t){let f=t.f;if(f==null)return null;let mult=1+(Number(t.r.buf||0)+Number(t.r.waste||0))/100;f*=mult;if(t.r.roundBatch)f=ceilStable(f);return f}
 function taskKey(e,t){return e.id+"_"+t.r.id+"_"+t.u}
-function invalidateEventTasks(eventId){S.x=S.x.filter(k=>!k.startsWith(eventId+"_"))}
-function invalidateRecipeTasks(recipeId){
-  const dishIds=S.d.filter(d=>d.c.some(c=>c.id===recipeId)).map(d=>d.id);
-  S.e.filter(e=>e.ds.some(id=>dishIds.includes(id))).forEach(e=>invalidateEventTasks(e.id));
+function productionSnapshot(events){
+  const signatures=new Map();
+  if(!S.x.length)return signatures;
+  const done=new Set(S.x),recipeSignatures=new Map();
+  for(const event of events)for(const task of eventTasks(event)){
+    const key=taskKey(event,task),r=task.r;
+    if(!done.has(key))continue;
+    if(!recipeSignatures.has(r.id)){
+      const ingredients=r.a.map(i=>{
+        const {a,u}=norm(Number(i.a),i.u);
+        return JSON.stringify([canon(i.n),a,u]);
+      }).sort();
+      recipeSignatures.set(r.id,[station(r),Number(r.y),r.u,Number(r.active??r.pm??0),Number(r.passive||0),
+        Number(r.buf||0),Number(r.waste||0),!!r.roundBatch,ingredients]);
+    }
+    signatures.set(key,JSON.stringify([task.due,task.target,task.f,recipeSignatures.get(r.id)]));
+  }
+  return signatures;
 }
-function invalidateDishTasks(dishId){S.e.filter(e=>e.ds.includes(dishId)).forEach(e=>invalidateEventTasks(e.id))}
+function resetChangedProduction(before,events){
+  if(!before.size)return;
+  const after=productionSnapshot(events);
+  S.x=S.x.filter(key=>!before.has(key)||before.get(key)===after.get(key));
+}
+function eventsWithRecipe(recipeId){
+  const dishes=new Set(S.d.filter(d=>d.c.some(c=>c.id===recipeId)).map(d=>d.id));
+  return S.e.filter(e=>e.ds.some(id=>dishes.has(id)));
+}
 function ceilStable(value){
   const near=Math.round(value);
   return near>0&&Math.abs(value-near)<=Math.max(1,Math.abs(value))*8*Number.EPSILON?near:Math.ceil(value);
@@ -1091,8 +1113,9 @@ $("saveEvent").onclick=async()=>{
       const change=compareEventPlans(old,updated);
       updated.planChange=(change.production.length||change.purchase.length||old.p!==p)?change:undefined;
     }
+    const before=changedPlan||old.date!==date?productionSnapshot([old]):null;
     S.e=S.e.map(e=>e.id===old.id?updated:e);
-    if(changedPlan||old.date!==date)invalidateEventTasks(old.id);
+    if(before)resetChangedProduction(before,[updated]);
   }else S.e=[...S.e,{id:uid(),...candidate}];
   $("saveEvent").disabled=true;$("cancelEvent").disabled=true;
   try{await save();}
@@ -1399,12 +1422,29 @@ function renderDishComponents(draft){
 }
 function renderDishCards(){
   const q=$("dishSearch").value.trim().toLowerCase(),list=S.d.filter(d=>d.n.toLowerCase().includes(q));
-  $("dishCards").innerHTML=list.length?list.map(d=>`<div class=mini><div class=row><b>${esc(d.n)}</b><span class=badge>${d.c.length} Komponenten</span></div>
+  $("dishCards").innerHTML=list.length?list.map(d=>`<div class=mini><div class=row><b>${esc(d.n)}</b><span class=badge>${d.demoKey?"Demo · ":""}${d.c.length} Komponenten</span></div>
     <div class=toolbar><button class=dedit data-id="${esc(d.id)}">Bearbeiten</button><button class=ddup data-id="${esc(d.id)}">Duplizieren</button><button class="ddel danger" data-id="${esc(d.id)}">Löschen</button></div></div>`).join(""):"Keine passenden Gerichte.";
   $$(".dedit").forEach(b=>b.onclick=()=>startDish(b.dataset.id));
   $$(".ddup").forEach(b=>b.onclick=()=>dupDish(b.dataset.id));
   $$(".ddel").forEach(b=>b.onclick=()=>delDish(b.dataset.id));
 }
+$("addDemoDishes").onclick=async()=>{
+  const button=$("addDemoDishes"),status=$("demoDishStatus");
+  if(button.disabled)return;
+  const next=CCDemoMenu.addDemo(S);
+  if(!next.addedDishes){status.textContent="Die drei Demo-Gerichte sind bereits vorhanden.";return;}
+  const oldR=S.r,oldD=S.d;
+  S.r=next.r;S.d=next.d;button.disabled=true;
+  try{await save();}
+  catch(error){
+    S.r=oldR;S.d=oldD;
+    if(!(error instanceof StorageConflict))status.textContent="Demo-Gerichte wurden nicht gespeichert. Bitte erneut versuchen.";
+    return;
+  }finally{button.disabled=false;}
+  $("dishSearch").value="";
+  renderAll();
+  status.textContent=`${next.addedDishes} Demo-Gericht${next.addedDishes===1?"":"e"} hinzugefügt.`;
+};
 function renderDishes(){renderDishComponents();renderDishCards();}
 function startDish(id,fromEvent=false){
   const d=S.d.find(x=>x.id===id);if(!d)return;
@@ -1454,15 +1494,17 @@ $("saveDish").onclick=async()=>{
   if(!c.length){error("Bitte mindestens eine Rezeptkomponente auswählen.");return;}
   const existing=S.d.find(d=>d.id===editD),prevD=S.d,prevX=S.x,back=dishReturnToEvent;
   const next=existing?{...existing,n,c}:{id:uid(),n,c};
+  const affected=existing?S.e.filter(e=>e.ds.includes(next.id)):[];
+  const before=productionSnapshot(affected);
   S.d=existing?S.d.map(d=>d.id===next.id?next:d):[...S.d,next];
-  if(existing&&JSON.stringify(existing.c)!==JSON.stringify(c))invalidateDishTasks(next.id);
+  resetChangedProduction(before,affected);
   dishSaving=true;$("saveDish").disabled=true;$("cancelDish").disabled=true;
   try{await save();}
   catch(e){S.d=prevD;S.x=prevX;if(!(e instanceof StorageConflict))error("Gericht wurde nicht gespeichert. Deine Eingaben sind noch da.");return;}
   finally{dishSaving=false;$("saveDish").disabled=false;$("cancelDish").disabled=false;}
   finishDishEditor(back,`„${n}“ gespeichert.`);renderAll();
 };
-async function dupDish(id){let d=S.d.find(x=>x.id===id);if(!d)return;let c={...d,id:uid(),n:d.n+" – Kopie",c:d.c.map(x=>({...x}))};S.d.push(c);await save();renderAll();startDish(c.id)}
+async function dupDish(id){let d=S.d.find(x=>x.id===id);if(!d)return;let c={...d,id:uid(),n:d.n+" – Kopie",c:d.c.map(x=>({...x}))};delete c.demoKey;S.d.push(c);await save();renderAll();startDish(c.id)}
 async function delDish(id){let d=S.d.find(x=>x.id===id);if(!d)return;if(S.e.some(e=>e.ds.includes(id)))return alert("Gericht wird noch in einem Event verwendet.");if(confirm(`Gericht „${d.n}“ löschen?`)){S.d=S.d.filter(x=>x.id!==id);await save();renderAll()}}
 
 function renderStations(){
