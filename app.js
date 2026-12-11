@@ -644,7 +644,7 @@ function calculateQuote(event,input){
     inputs:input,planWarning:eventWarnings(event).length>0});
 }
 function captureOffer(event,result){
-  const menu=event.ds.map(id=>S.d.find(d=>d.id===id)?.n).filter(Boolean);
+  const menu=offerMenu(event);
   return CCOfferSnapshot.create({history:event.offers,title:event.n,date:event.date,savedOn:todayISO(),
     pax:Number(event.p),menu,note:$("offerNote").value,calculation:result});
 }
@@ -717,6 +717,75 @@ $("eventQuoteSave").onclick=async()=>{
 
 let offerBusy=false;
 const offerDate=value=>value.split("-").reverse().join(".");
+const offerMenu=event=>event.ds.map(id=>S.d.find(d=>d.id===id)?.n).filter(Boolean);
+const offerDecisions=event=>CCOfferSnapshot.decisions(event.offerDecisions,event.offers);
+let previewOfferVersion=null;
+function agreementMarkup(event){
+  const current=offerDecisions(event).at(-1);
+  if(current?.version==null)return "";
+  const offer=CCOfferSnapshot.list(event.offers).find(entry=>entry.version===current.version);
+  if(!offer)return "";
+  const diff=CCOfferSnapshot.comparison(offer,{pax:Number(event.p),date:event.date,menu:offerMenu(event),pending:pendingDishes(event)});
+  const line=(label,items)=>items.length?`<li><strong>${label}:</strong> ${items.map(esc).join(", ")}</li>`:"";
+  const changes=[
+    diff.pax?`<li><strong>Gäste:</strong> ${fmt(diff.pax.from)} zugesagt → ${fmt(diff.pax.to)} geplant</li>`:"",
+    diff.date?`<li><strong>Datum:</strong> ${offerDate(diff.date.from)} zugesagt → ${offerDate(diff.date.to)} geplant</li>`:"",
+    line("Menü neu",diff.added),line("Menü fehlt",diff.removed),line("Noch nicht zugeordnet",diff.pending)
+  ].filter(Boolean);
+  return `<div class="offer-agreement ${changes.length?"warn":"ok"}"><strong>Stand ${offer.version} zugesagt</strong>
+    <span> · ${fmt(offer.pax)} Gäste · ${esc(moneyText(offer.totalCents))}</span>
+    ${changes.length?`<p><b>Planung weicht von der Zusage ab</b></p><ul>${changes.join("")}</ul>`:"<p>Gästezahl, Datum und Menü stimmen mit der Zusage überein.</p>"}</div>`;
+}
+function refreshOfferDecision(event){
+  const version=offerDecisions(event).at(-1)?.version??null;
+  $("offerDecision").textContent=version===previewOfferVersion?"Zusage aufheben":"Als zugesagt markieren";
+}
+function closeDecisionPrompt(){
+  $("offerDecisionPrompt").hidden=true;
+}
+$("offerDecision").onclick=()=>{
+  const event=S.e.find(e=>e.id===quoteEventId);
+  if(!event||previewOfferVersion===null||offerBusy)return;
+  const current=offerDecisions(event).at(-1)?.version??null;
+  const clear=current===previewOfferVersion;
+  $("offerDecisionText").textContent=clear
+    ?`Zusage für Stand ${current} aufheben? Das Angebot und der Verlauf bleiben gespeichert.`
+    :current===null
+      ?`Stand ${previewOfferVersion} als zugesagt markieren? Es wird nichts verschickt.`
+      :`Zusage von Stand ${current} auf Stand ${previewOfferVersion} ändern? Beide Angebote bleiben gespeichert.`;
+  $("offerDecisionConfirm").textContent=clear?"Zusage aufheben bestätigen":"Zusage bestätigen";
+  $("offerDecisionStatus").textContent="";
+  $("offerDecisionPrompt").hidden=false;
+  $("offerDecisionCancel").focus();
+};
+$("offerDecisionCancel").onclick=()=>{closeDecisionPrompt();$("offerDecision").focus();};
+$("offerDecisionConfirm").onclick=async()=>{
+  const event=S.e.find(e=>e.id===quoteEventId),version=previewOfferVersion;
+  if(!event||version===null||offerBusy||$("offerDecisionPrompt").hidden||
+      !CCOfferSnapshot.list(event.offers).some(offer=>offer.version===version))return;
+  const history=offerDecisions(event),previous=event.offerDecisions;
+  const next=history.at(-1)?.version===version?null:version;
+  offerBusy=true;
+  const controls=["offerDecision","offerDecisionConfirm","offerDecisionCancel","offerSave","eventQuoteSave","eventQuoteClose"];
+  for(const id of controls)$(id).disabled=true;
+  event.offerDecisions=[...history,{version:next,on:todayISO()}];
+  try{
+    await save();
+    closeDecisionPrompt();
+    renderOfferHistory(event);
+    refreshOfferDecision(event);
+    renderEventCards();
+    $("offerDecisionStatus").textContent=next===null?"Zusage aufgehoben.":`Stand ${next} als zugesagt gespeichert.`;
+  }catch(error){
+    event.offerDecisions=previous;
+    if(!(error instanceof StorageConflict))$("offerDecisionStatus").textContent="Zusage konnte nicht gespeichert werden. Bitte erneut versuchen.";
+  }finally{
+    offerBusy=false;
+    for(const id of controls)$(id).disabled=false;
+    refreshQuote();
+    if(!storageStale)$($("offerDecisionPrompt").hidden?"offerDecision":"offerDecisionConfirm").focus();
+  }
+};
 function offerMarkup(offer){
   return `<header><div><p>Angebotsentwurf · Stand ${offer.version}</p><h2>${esc(offer.title)}</h2></div></header>
     <p>Event am ${offerDate(offer.date)} · ${fmt(offer.pax)} Gäste</p>
@@ -727,6 +796,8 @@ function offerMarkup(offer){
     ${offer.note?`<h3>Hinweis</h3><p class="offer-note">${esc(offer.note)}</p>`:""}`;
 }
 function clearOfferPreview(){
+  previewOfferVersion=null;
+  closeDecisionPrompt();
   $("offerPreview").hidden=true;
   $("offerPreviewBody").replaceChildren();
   $("offerPrintSheet").replaceChildren();
@@ -734,6 +805,11 @@ function clearOfferPreview(){
   document.body.classList.remove("print-offer-sheet");
 }
 function showOfferPreview(offer){
+  previewOfferVersion=offer.version;
+  closeDecisionPrompt();
+  $("offerDecisionStatus").textContent="";
+  const event=S.e.find(e=>e.id===quoteEventId);
+  if(event)refreshOfferDecision(event);
   const html=offerMarkup(offer);
   $("offerPreviewBody").innerHTML=html;
   $("offerPrintSheet").innerHTML=html;
@@ -741,12 +817,17 @@ function showOfferPreview(offer){
   $("offerPreview").focus();
 }
 function renderOfferHistory(event){
+  $("offerAgreement").innerHTML=agreementMarkup(event);
   const target=$("offerHistory"),list=CCOfferSnapshot.list(event.offers).reverse();
+  const decisions=offerDecisions(event),current=decisions.at(-1)?.version;
+  const previous=new Set(decisions.map(entry=>entry.version));
+  $("offerDecisionHistory").innerHTML=decisions.length?`<details><summary>Zusage-Verlauf</summary><ol reversed>${[...decisions].reverse().map(({version,on})=>
+    `<li>${offerDate(on)} · ${version===null?"Zusage aufgehoben":`Stand ${version} zugesagt`}</li>`).join("")}</ol></details>`:"";
   if(!list.length){target.innerHTML='<p class="help">Noch kein Angebotsstand gespeichert.</p>';return;}
-  target.innerHTML=`<ul>${list.map(offer=>`<li><span><strong>Stand ${offer.version}</strong> · ${offerDate(offer.savedOn)}<br>${fmt(offer.pax)} Gäste · ${esc(moneyText(offer.totalCents))}</span><button type="button" class="small" data-offer="${offer.version}" aria-label="Stand ${offer.version} öffnen">Vorschau</button></li>`).join("")}</ul>`;
+  target.innerHTML=`<ul>${list.map(offer=>`<li><span><strong>Stand ${offer.version}</strong> · ${offerDate(offer.savedOn)}<br>${fmt(offer.pax)} Gäste · ${esc(moneyText(offer.totalCents))}${current===offer.version?"<br><b>Aktuelle Zusage</b>":previous.has(offer.version)?"<br><small>Frühere Zusage</small>":""}</span><button type="button" class="small" data-offer="${offer.version}" aria-label="Stand ${offer.version} öffnen">Vorschau</button></li>`).join("")}</ul>`;
   target.querySelectorAll("button").forEach(button=>button.onclick=()=>{
     const offer=list.find(entry=>entry.version===Number(button.dataset.offer));
-    if(offer)showOfferPreview(offer);
+    if(offer&&!offerBusy)showOfferPreview(offer);
   });
 }
 $("offerSave").onclick=async()=>{
@@ -843,6 +924,7 @@ function renderEventCards(){
   const view=$("eventView").value,t=todayISO(),query=$("eventSearch").value.trim();
   const eventList=S.e.filter(e=>(view==="all"||(view==="upcoming"?e.date>=t:e.date<t))&&CCEventBrief.matches(e,query));
   $("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eprint data-id="${esc(e.id)}">Prep-Zettel</button><button class=ebrief data-id="${esc(e.id)}">Briefing</button><button class=equote data-id="${esc(e.id)}">Kalkulation</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div>
+${agreementMarkup(e)}
 ${eventWarnings(e).length?`<p class="warn event-check-tag">Event-Check: ${eventWarnings(e).length} offene Hinweise</p>`:""}
 ${e.planChange?`<details class="event-changes"><summary>Letzte Mengenänderung</summary>${renderPlanDiff(e.planChange,"Vorher → nachher")}</details>`:""}
 </div>`).join("") :`<div class=card>${query?"Keine passenden Events. Prüfe Suche und Eventanzeige.":"Keine Events in dieser Ansicht."}</div>`;$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eprint").forEach(b=>b.onclick=()=>openEventPrint(b.dataset.id));$$(".ebrief").forEach(b=>b.onclick=()=>openEventBrief(b.dataset.id));$$(".equote").forEach(b=>b.onclick=()=>openEventQuote(b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
@@ -884,7 +966,7 @@ $("saveEvent").onclick=async()=>{
   await save();
   renderAll();
 };
-async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie",planChange:undefined};delete c.offers;S.e.push(c);await save();renderAll();startEventEdit(c.id)}
+async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie",planChange:undefined};delete c.offers;delete c.offerDecisions;S.e.push(c);await save();renderAll();startEventEdit(c.id)}
 async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?${e.offers?.length?" Seine Angebotsstände werden ebenfalls gelöscht.":""}`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|")&&!k.startsWith("stock:"+eventScope(id)+"|"));await save();renderAll()}
 
 function renderProduction(){

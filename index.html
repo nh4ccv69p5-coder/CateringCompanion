@@ -1,5 +1,5 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V12.1</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
-<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V12.1</span></header>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V12.2</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
+<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V12.2</span></header>
 <nav id="nav"><button class="on" data-p="today">Heute</button><button data-p="events">Events</button><button data-p="production">Produktion</button><button data-p="shopping">Einkauf</button><button data-p="more">Mehr</button></nav>
 
 <section id="today" class="page on"><div class="hero"><small>PRODUKTIONSCOCKPIT</small><h2 id="todayTitle">Heute</h2><p>Was wirklich ansteht – nach Posten sortiert.</p><div id="stats" class="stats"></div></div>
@@ -128,6 +128,7 @@
 <dialog id="eventQuoteDialog" aria-labelledby="eventQuoteTitle">
  <div class="row"><h2 id="eventQuoteTitle">Angebots<wbr>kalkulation</h2><button id="eventQuoteClose" type="button" class="small">Schließen</button></div>
  <p id="eventQuoteContext"></p>
+ <div id="offerAgreement"></div>
  <p class="hint">Zutatenverbrauch inkl. Vorrat, ohne Gebindereste. Keine Steuerberechnung und kein Versand.</p>
  <div class="g2">
   <label>Arbeitszeit gesamt (Std.)<input id="quoteHours" inputmode="decimal" placeholder="z. B. 2,5"></label>
@@ -148,9 +149,21 @@
   <button id="offerSave" type="button" disabled>Angebotsstand speichern</button>
   <p id="offerStatus" aria-live="polite"></p>
   <div id="offerHistory"></div>
+  <div id="offerDecisionHistory"></div>
   <section id="offerPreview" aria-label="PDF-Vorschau" tabindex="-1" hidden>
    <div id="offerPreviewBody"></div>
-   <button id="offerPrint" type="button" class="primary">Drucken / als PDF speichern</button>
+   <div class="toolbar">
+    <button id="offerPrint" type="button" class="primary">Drucken / als PDF speichern</button>
+    <button id="offerDecision" type="button"></button>
+   </div>
+   <div id="offerDecisionPrompt" hidden>
+    <p id="offerDecisionText"></p>
+    <div class="toolbar">
+     <button id="offerDecisionConfirm" type="button" class="primary"></button>
+     <button id="offerDecisionCancel" type="button">Abbrechen</button>
+    </div>
+   </div>
+   <p id="offerDecisionStatus" role="status"></p>
   </section>
  </section>
 </dialog>
