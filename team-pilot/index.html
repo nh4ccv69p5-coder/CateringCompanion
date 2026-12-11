@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>CateringCompanion · Team-Pilot</title></head>
+<body><main>
+<header><p>🍳 CateringCompanion</p><h1>Team-Pilot</h1><p>Separater Testbereich. Keine echten Catering-Daten eingeben.</p></header>
+<p id="status" role="status" aria-live="polite"></p>
+<form id="login" hidden><label>E-Mail <input type="email" name="email" autocomplete="email" required></label><button>Login-Link anfordern</button><small>Die erste Anmeldung erfolgt über eine Einladung der Leitung.</small></form>
+<section id="workspace" hidden>
+<div class="bar"><span id="who"></span><button id="logout" type="button">Abmelden</button></div>
+<label>Team <select id="companies"></select></label>
+<form id="invite" hidden><h2>Teammitglied einladen</h2><label>Name <input name="name" maxlength="80" required></label><label>E-Mail <input name="email" type="email" required></label><button>Einladung senden</button></form>
+<fieldset id="view"><legend>Posten anzeigen</legend><label><input name="view" value="all" type="radio" checked> Alle Posten</label><label><input name="view" value="mine" type="radio"> Mein Posten</label></fieldset>
+<div id="events"></div>
+</section>
+</main><script type="module" src="/main.js"></script></body></html>
