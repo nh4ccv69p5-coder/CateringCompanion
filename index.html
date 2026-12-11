@@ -1,5 +1,5 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V12.2</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
-<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V12.2</span></header>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0d10"><title>CateringCompanion V12.3</title><link rel="stylesheet" href="styles.css"></head><body><div class="app">
+<header><div class="brand"><div class="logo">CC</div><div><h1>CateringCompanion</h1><p>Event → Produktion → Einkauf → Aufgaben</p></div></div><span class="ver">V12.3</span></header>
 <nav id="nav"><button class="on" data-p="today">Heute</button><button data-p="events">Events</button><button data-p="production">Produktion</button><button data-p="shopping">Einkauf</button><button data-p="more">Mehr</button></nav>
 
 <section id="today" class="page on"><div class="hero"><small>PRODUKTIONSCOCKPIT</small><h2 id="todayTitle">Heute</h2><p>Was wirklich ansteht – nach Posten sortiert.</p><div id="stats" class="stats"></div></div>
@@ -167,6 +167,32 @@
   </section>
  </section>
 </dialog>
+<dialog id="costReviewDialog" aria-labelledby="costReviewTitle">
+ <div class="row"><h2 id="costReviewTitle">Soll-Ist-Kosten</h2><button id="reviewClose" class="small" type="button">Schließen</button></div>
+ <p id="reviewContext"></p>
+ <p class="hint">Nur für dich. Angebote, Kundenzusagen und PDFs bleiben unverändert.</p>
+ <section class="review-plan" aria-label="Gespeichertes Soll">
+  <p id="reviewBaseline"></p>
+  <button id="reviewSetBaseline" type="button" class="small">Soll übernehmen</button>
+ </section>
+ <div id="reviewTotals"></div>
+ <h3>Ist-Werte eintragen</h3>
+ <p class="hint">Leer bedeutet offen. Wenn kein Betrag angefallen ist, 0 eintragen.</p>
+ <div class="g2">
+  <label>Wert der verbrauchten Ware (€)<input id="reviewGoods" inputmode="decimal"></label>
+  <label>Tatsächliche Arbeitsstunden<input id="reviewHours" inputmode="decimal"></label>
+  <label>Tatsächlicher Stundensatz (€)<input id="reviewRate" inputmode="decimal"></label>
+  <label>Tatsächliche Zusatzkosten (€)<input id="reviewExtras" inputmode="decimal"></label>
+ </div>
+ <div class="review-purchase">
+  <label>Einkauf bezahlt (€), optional<input id="reviewPurchase" inputmode="decimal"></label>
+  <p class="hint">Ganze Gebinde und Restbestände: Der Einkaufsbetrag wird separat angezeigt und nicht zum Ist-Gesamt addiert.</p>
+ </div>
+ <label>Notiz zu Mengen und Resten (optional)<textarea id="reviewNote" rows="2" maxlength="1200"></textarea></label>
+ <p id="reviewValidation" class="err" hidden></p>
+ <button id="reviewSave" type="button" class="primary">Ist speichern</button>
+ <p id="reviewStatus" aria-live="polite"></p>
+</dialog>
 <dialog id="eventBriefDialog" aria-labelledby="eventBriefTitle">
  <div class="row"><h2 id="eventBriefTitle">Event-Briefing</h2><button id="eventBriefClose" type="button" class="small">Schließen</button></div>
  <p class="hint">Kontaktdaten und interne Importnotizen werden nicht übernommen. Es wird nichts verschickt.</p>
@@ -187,4 +213,4 @@
  <p>Die Änderung hier wurde nicht gespeichert, damit der neuere Stand erhalten bleibt. Lade diesen Tab neu und wiederhole deine Änderung.</p>
  <button id="reloadAfterConflict" class="primary" type="button" autofocus>Neu laden</button>
 </dialog>
-<script src="shopping-core.js"></script><script src="plan-delta.js"></script><script src="print-sheet.js"></script><script src="recipe-import.js"></script><script src="shopping-csv.js"></script><script src="event-brief.js"></script><script src="shopping-prices.js"></script><script src="event-quote.js"></script><script src="offer-snapshot.js"></script><script src="backup-check.js"></script><script src="pdf-text.js"></script><script src="app.js"></script><script src="v11.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script></body></html>
+<script src="shopping-core.js"></script><script src="plan-delta.js"></script><script src="print-sheet.js"></script><script src="recipe-import.js"></script><script src="shopping-csv.js"></script><script src="event-brief.js"></script><script src="shopping-prices.js"></script><script src="event-quote.js"></script><script src="offer-snapshot.js"></script><script src="cost-review.js"></script><script src="backup-check.js"></script><script src="pdf-text.js"></script><script src="app.js"></script><script src="v11.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script></body></html>
