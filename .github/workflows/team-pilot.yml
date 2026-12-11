@@ -1,0 +1,41 @@
+name: CateringCompanion-Team-Pilot
+on:
+  pull_request:
+    paths:
+      - 'team-pilot/**'
+      - '.github/workflows/team-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: team-pilot
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - run: npx playwright install --with-deps --only-shell chromium
+      - name: Disposable Supabase and test inbox
+        run: npx --yes supabase@3.6.0 start
+      - name: Invitation, team rights and Realtime in two sessions
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(npx --yes supabase@3.6.0 status -o env | grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY)=')"
+          export SUPABASE_URL="$API_URL" SUPABASE_PUBLISHABLE_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+          export VITE_SUPABASE_URL="$SUPABASE_URL" VITE_SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+          export TEAM_SITE_URL=http://127.0.0.1:55435/ TEAM_MAIL_URL=http://127.0.0.1:54324 TEAM_REQUIRE_REALTIME=1
+          npm run build
+          npm run dev -- --port 55435 --strictPort --mode integration-realtime &
+          for _ in {1..50}; do curl -fsS "$TEAM_SITE_URL" >/dev/null 2>&1 && break; sleep .2; done
+          npm run test:integration
