@@ -34,6 +34,8 @@
         (e.meta!=null&&!record(e.meta)))return "Mindestens ein Event enthält ein ungültiges Datum, eine Gästezahl oder Gerichtsdaten.";
       if(e.offers!=null&&(!Array.isArray(e.offers)||e.offers.some(offer=>!offers.clean(offer))||
         new Set(e.offers.map(offer=>offer.version)).size!==e.offers.length))return "Mindestens ein Angebotsstand im Backup ist ungültig oder doppelt.";
+      if(e.offerDecisions!=null&&(!Array.isArray(e.offerDecisions)||
+        offers.decisions(e.offerDecisions,e.offers).length!==e.offerDecisions.length))return "Der Zusage-Verlauf im Backup ist ungültig.";
     }
     for(const key of ["x","shop","prepDone","stock","prices"]){
       if(state[key]!=null&&!Array.isArray(state[key]))return "Zusatzdaten im Backup sind ungültig.";

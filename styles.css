@@ -153,3 +153,14 @@ button:disabled{opacity:.55;cursor:not-allowed}
 #offerPreview:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 #eventQuoteTitle{min-width:0;overflow-wrap:anywhere;font-size:clamp(16px,5.6vw,22px)}
 #eventQuoteClose{flex:none}
+
+.offer-agreement{overflow-wrap:anywhere;line-height:1.45}
+.offer-agreement p{margin:4px 0 0}
+.offer-agreement ul{margin:4px 0 0;padding-left:17px}
+#offerAgreement:not(:empty){margin-bottom:10px}
+#offerDecisionHistory details{margin:8px 0}
+#offerDecisionHistory summary{cursor:pointer}
+#offerDecisionHistory ol{margin:6px 0;padding-left:22px}
+#offerDecisionPrompt{border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px}
+#offerDecisionPrompt p{margin:0}
+#offerDecisionStatus:empty{display:none}

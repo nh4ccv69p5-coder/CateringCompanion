@@ -28,5 +28,30 @@
     return clean({version:last+1,title,date,savedOn,pax,menu,note,
       perPaxCents:calculation.offerPerPax,totalCents:calculation.offerTotalCents});
   }
-  return {create,list,clean};
+  function decisions(value,history){
+    if(!Array.isArray(value))return [];
+    const versions=new Set(list(history).map(entry=>entry.version));
+    return value.filter(entry=>entry&&day(entry.on)&&(entry.version===null||versions.has(entry.version)))
+      .map(({version,on})=>({version,on}));
+  }
+  function comparison(offer,plan){
+    if(!offer)return null;
+    const menuDiff=(before,after)=>{
+      const counts=new Map();
+      for(const name of after)counts.set(name,(counts.get(name)||0)+1);
+      return before.filter(name=>{
+        const count=counts.get(name)||0;
+        if(!count)return true;
+        counts.set(name,count-1);return false;
+      });
+    };
+    const menu=plan.menu.map(text).filter(Boolean);
+    return {
+      pax:offer.pax===plan.pax?null:{from:offer.pax,to:plan.pax},
+      date:offer.date===plan.date?null:{from:offer.date,to:plan.date},
+      added:menuDiff(menu,offer.menu),removed:menuDiff(offer.menu,menu),
+      pending:plan.pending.map(text).filter(Boolean)
+    };
+  }
+  return {create,list,clean,decisions,comparison};
 });

@@ -123,3 +123,9 @@ Im Event unter **Kalkulation** mit vollständig berechnetem Preisvorschlag **Ang
 Über **Vorschau** lässt sich jeder Stand separat **drucken / als PDF speichern**. Der Entwurf enthält nur die Angaben in der Vorschau, keine internen Kalkulationswerte, Kontaktdaten oder Teamnotizen. Steuern werden nicht berechnet; es wird nichts automatisch versendet.
 
 Beim Speichern eines Angebotsstands werden auch die aktuellen Kalkulationseingaben gespeichert. Ist in einem anderen Tab bereits ein neuerer Datenstand gespeichert, wird er nicht überschrieben; der ältere Tab zeigt einen Hinweis zum Neuladen.
+
+## Zusage und aktuelle Planung (V12.2)
+
+Unter **Event → Kalkulation** einen gespeicherten Angebotsstand öffnen und **Als zugesagt markieren** bestätigen. Am Event und in der Kalkulation steht der zugesagte Preis. Änderungen an Gästezahl, Datum oder Menü werden separat angezeigt. Interne Einkaufspreise und Rezeptdetails verändern weder den Vergleich noch den festgehaltenen Angebotspreis.
+
+Ein neuer Stand ersetzt die Markierung erst nach ausdrücklicher Bestätigung. Zusagen lassen sich aufheben, ohne Angebote oder den Verlauf zu löschen. Backups enthalten den Verlauf; Event-Kopien übernehmen ihn nicht. Die Markierung ist intern und ändert kein Angebots-PDF.
