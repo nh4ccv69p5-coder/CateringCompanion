@@ -175,6 +175,9 @@ function start(db) {
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'cc_members' }, () => void load())
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'cc_tasks' }, () => void load())
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'cc_stations' }, () => void load())
+        .on('system', {}, payload => {
+          if (payload.extension === 'postgres_changes' && payload.status === 'ok') void load();
+        })
         .subscribe(state => { if (state === 'SUBSCRIBED') void load(); });
       await load();
     } catch {

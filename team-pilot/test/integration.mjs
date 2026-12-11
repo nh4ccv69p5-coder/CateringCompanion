@@ -63,6 +63,15 @@ try {
   const lead = await desktop.newPage();
   const cook = await phone.newPage();
   const visitor = await guest.newPage();
+  const streaming = new WeakSet();
+  async function waitForStream(page) {
+    if (!TEAM_REQUIRE_REALTIME) return;
+    for (let i=0;i<60;i++) {
+      if (streaming.has(page)) return;
+      await pause(200);
+    }
+    throw Error('Realtime did not confirm PostgreSQL readiness');
+  }
   if (TEAM_REQUIRE_REALTIME) {
     for (const [label,page] of [['Leitung',lead],['Küche',cook]]) {
       page.on('websocket', socket => {
@@ -73,6 +82,7 @@ try {
           try {
             const frame = JSON.parse(payload.toString());
             const {event,payload:body} = Array.isArray(frame) ? {event:frame[3],payload:frame[4]} : frame;
+            if (event === 'system' && body.extension === 'postgres_changes' && body.status === 'ok') streaming.add(page);
             if (event === 'system') console.log(label + ': Realtime ' + body.extension + ' / ' + body.status + ' / ' + String(body.message).slice(0,180));
             if (event === 'phx_reply' && body.response?.postgres_changes) console.log(label + ': Abo ' + body.status + ' (' + body.response.postgres_changes.length + ')');
           } catch { /* ignore non-JSON frames */ }
@@ -89,6 +99,7 @@ try {
   }
   await signIn(lead,ownerMail);
   await lead.getByText('Planung · Leitung').waitFor();
+  await waitForStream(lead);
   await lead.getByText(/Interne Kosten: 60,50/).waitFor();
   await lead.locator('#invite').getByLabel('Name',{exact:true}).fill('Lea');
   await lead.locator('#invite').getByLabel('E-Mail',{exact:true}).fill(crewMail);
@@ -100,6 +111,7 @@ try {
   assert.equal(await cook.getByText('Nicht freigegeben',{exact:true}).count(),0);
   assert.equal(await cook.getByText(/Interne Kosten/).count(),0);
   assert.equal(await cook.evaluate(()=>document.documentElement.scrollWidth),320);
+  await waitForStream(cook);
   const pastry = lead.locator('.station').filter({has:lead.getByRole('heading',{name:'Patisserie'})});
   await pastry.getByRole('combobox').selectOption({label:'Lea'});
   const dessertCook = cook.getByRole('checkbox',{name:'Dessert portionieren'});
