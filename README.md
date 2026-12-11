@@ -152,3 +152,9 @@ node tests/ci/run.cjs
 ```
 
 Der Workflow verändert keine Anwendungsdaten und veröffentlicht nichts; ein GitHub-Check meldet Fehler, ist aber keine erzwungene Merge-Sperre.
+
+## Gerichte, Rezepte und Events bearbeiten (V12.4)
+
+**Mehr → Gerichte** zeigt zuerst die gespeicherten Gerichte. **Bearbeiten** öffnet den Editor und springt dorthin. Beim Bearbeiten eines Events führt **Gericht bearbeiten** direkt zum gemeinsamen Stammdatensatz und nach dem Speichern zurück zum Event, ohne dessen ungespeicherte Eingaben zu verwerfen. Für Änderungen nur in einem Event ein Gericht duplizieren und dort die Kopie wählen.
+
+Komponenten lassen sich auswählen, abwählen und mit Dezimalkomma bearbeiten. Passende Masse- und Volumeneinheiten (z. B. g und kg bzw. ml und Liter) bleiben erhalten und werden für Produktion und Einkauf umgerechnet. Ungültige Zeilen werden gemeldet statt stillschweigend entfernt. Auch Rezept- und Eventeditor springen beim Öffnen an die richtige Stelle.

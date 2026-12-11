@@ -21,8 +21,8 @@ function inferCategory(r){
 }
 function ensureV11UI(){
   const ver=document.querySelector(".ver");
-  if(ver) ver.textContent="V12.3";
-  document.title="CateringCompanion V12.3";
+  if(ver) ver.textContent="V12.4";
+  document.title="CateringCompanion V12.4";
 
   if(!$("rcat")){
     const stationLabel=$("rst")?.parentElement;
@@ -149,28 +149,33 @@ renderRecipes = function(){
 };
 
 $("saveRecipe").onclick=async()=>{
-  const n=$("rn").value.trim(), y=+$("ry").value, a=parseIng($("ring").value);
-  if(!n||!y||!a.length){
+  if($("saveRecipe").disabled)return;
+  const n=$("rn").value.trim(), y=editorNumber($("ry").value), {rows:a,invalid}=readIngredients($("ring").value);
+  if(invalid.length){$("recipeStatus").textContent="Bitte Zutatenzeile(n) "+invalid.join(", ")+" korrigieren. Es wurde nichts gespeichert.";$("ring").focus();return;}
+  if(!n||!Number.isFinite(y)||y<=0||!a.length){
     $("recipeStatus").innerHTML="<div class=err>Name, Ausbeute und Zutaten fehlen.</div>";
     return;
   }
+  const buf=$("rbuf").value.trim()?editorNumber($("rbuf").value):0;
+  const waste=$("rwaste").value.trim()?editorNumber($("rwaste").value):0;
+  if(!Number.isFinite(buf)||!Number.isFinite(waste)){$("recipeStatus").textContent="Puffer und Verschnitt bitte als Zahl ab 0 eingeben.";return;}
   const v={
     n, st:$("rst").value.trim(), catg:$("rcat")?.value||"Sonstiges",
     y, u:$("ru").value, p:+$("rp").value||null, pd:+$("rpd").value||0,
     active:+$("ractive").value||0, passive:+$("rpassive").value||0,
-    buf:+$("rbuf").value||0, waste:+$("rwaste").value||0,
+    buf,waste,
     roundBatch:$("rround").checked, a, prep:readPrepRows()
   };
-  if(editR){
-    const i=S.r.findIndex(x=>x.id===editR);
-    S.r[i]={...S.r[i],...v};
-    invalidateRecipeTasks(S.r[i].id);
-  } else {
-    S.r.push({id:uid(),fav:false,...v});
-  }
-  cancelRecipe();
-  await save();
-  renderAll();
+  const old=S.r.find(r=>r.id===editR),prevR=S.r,prevX=S.x;
+  const next=old?{...old,...v}:{id:uid(),fav:false,...v};
+  S.r=old?S.r.map(r=>r.id===next.id?next:r):[...S.r,next];
+  if(old)invalidateRecipeTasks(next.id);
+  $("saveRecipe").disabled=true;$("cancelRecipe").disabled=true;
+  try{await save();}
+  catch(error){
+    S.r=prevR;S.x=prevX;if(!(error instanceof StorageConflict))$("recipeStatus").textContent="Rezept wurde nicht gespeichert. Deine Eingaben sind noch da.";return;
+  }finally{$("saveRecipe").disabled=false;$("cancelRecipe").disabled=false;}
+  cancelRecipe();renderAll();$("recipeStatus").textContent=`„${n}“ gespeichert.`;
 };
 
 $("recipeSearch").oninput=()=>renderRecipes();
