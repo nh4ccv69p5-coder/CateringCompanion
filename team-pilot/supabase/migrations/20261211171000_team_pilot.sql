@@ -132,4 +132,4 @@ end $$;
 revoke all on function public.cc_prepare_invite(uuid,text,text), public.cc_accept_invites(), public.cc_assign(uuid,uuid), public.cc_check_task(uuid,integer,boolean) from public, anon;
 grant execute on function public.cc_prepare_invite(uuid,text,text), public.cc_accept_invites(), public.cc_assign(uuid,uuid), public.cc_check_task(uuid,integer,boolean) to authenticated;
 grant all on public.cc_companies, public.cc_members, public.cc_events, public.cc_event_costs, public.cc_stations, public.cc_tasks to service_role;
-alter publication supabase_realtime add table public.cc_tasks, public.cc_stations;
+alter publication supabase_realtime add table public.cc_tasks, public.cc_stations, public.cc_members;

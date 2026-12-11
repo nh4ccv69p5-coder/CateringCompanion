@@ -91,7 +91,7 @@ try {
   const sauceCook = cook.getByRole('checkbox',{name:'Jus ansetzen'});
   await cook.waitForFunction(()=>[...document.querySelectorAll('label.task')].some(l=>l.textContent.includes('Dessert portionieren') && !l.querySelector('input').disabled));
   assert.equal(await sauceCook.isDisabled(),true);
-  await Promise.all([dessertCook.check(),sauceLead.check()]);
+  await Promise.all([dessertCook.click(),sauceLead.click()]);
   const checked = async (page,label) => page.waitForFunction(label=>[...document.querySelectorAll('label.task')].some(l=>l.textContent.includes(label) && l.querySelector('input').checked),label,{timeout:TEAM_REQUIRE_REALTIME?4500:12000});
   await Promise.all([checked(lead,'Dessert portionieren'),checked(cook,'Jus ansetzen')]);
   await Promise.all([lead.reload(),cook.reload()]);

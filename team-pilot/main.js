@@ -172,6 +172,7 @@ function start(db) {
       await db.realtime.setAuth(next.access_token);
       if (currentEpoch !== epoch) return;
       channel = db.channel('cc-team-pilot')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'cc_members' }, () => void load())
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'cc_tasks' }, () => void load())
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'cc_stations' }, () => void load())
         .subscribe(state => { if (state === 'SUBSCRIBED') void load(); });
