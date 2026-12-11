@@ -63,6 +63,23 @@ try {
   const lead = await desktop.newPage();
   const cook = await phone.newPage();
   const visitor = await guest.newPage();
+  if (TEAM_REQUIRE_REALTIME) {
+    for (const [label,page] of [['Leitung',lead],['Küche',cook]]) {
+      page.on('websocket', socket => {
+        if (!new URL(socket.url()).pathname.includes('/realtime/')) return;
+        console.log(label + ': Realtime WebSocket geöffnet');
+        socket.on('socketerror', () => console.log(label + ': Realtime WebSocket-Fehler'));
+        socket.on('framereceived', ({payload}) => {
+          try {
+            const frame = JSON.parse(payload.toString());
+            const {event,payload:body} = Array.isArray(frame) ? {event:frame[3],payload:frame[4]} : frame;
+            if (event === 'system') console.log(label + ': Realtime ' + body.extension + ' / ' + body.status + ' / ' + String(body.message).slice(0,180));
+            if (event === 'phx_reply' && body.response?.postgres_changes) console.log(label + ': Abo ' + body.status + ' (' + body.response.postgres_changes.length + ')');
+          } catch { /* ignore non-JSON frames */ }
+        });
+      });
+    }
+  }
   async function signIn(page,email) {
     await page.goto(site);
     await page.locator('#login').getByLabel('E-Mail',{exact:true}).fill(email);

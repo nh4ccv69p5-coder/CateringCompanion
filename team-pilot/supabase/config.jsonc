@@ -6,6 +6,7 @@
   "studio": { "enabled": false },
   "local_smtp": { "enabled": true },
   "storage": { "enabled": false },
+  "realtime": { "enabled": true },
   "auth": {
     "enabled": true,
     "site_url": "http://127.0.0.1:55435/",
