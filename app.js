@@ -1505,7 +1505,76 @@ $("saveDish").onclick=async()=>{
   finishDishEditor(back,`„${n}“ gespeichert.`);renderAll();
 };
 async function dupDish(id){let d=S.d.find(x=>x.id===id);if(!d)return;let c={...d,id:uid(),n:d.n+" – Kopie",c:d.c.map(x=>({...x}))};delete c.demoKey;S.d.push(c);await save();renderAll();startDish(c.id)}
-async function delDish(id){let d=S.d.find(x=>x.id===id);if(!d)return;if(S.e.some(e=>e.ds.includes(id)))return alert("Gericht wird noch in einem Event verwendet.");if(confirm(`Gericht „${d.n}“ löschen?`)){S.d=S.d.filter(x=>x.id!==id);await save();renderAll()}}
+let dishToDelete=null,dishDeleteBusy=false;
+const linkedDishEvents=id=>S.e.filter(event=>event.ds.includes(id))
+  .sort((a,b)=>a.date.localeCompare(b.date)||a.n.localeCompare(b.n,"de"));
+function delDish(id){
+  const dish=S.d.find(d=>d.id===id);
+  if(!dish||dishSaving||dishDeleteBusy)return;
+  dishToDelete=id;
+  const linked=linkedDishEvents(id),today=todayISO();
+  $("dishDeleteMessage").textContent=linked.length
+    ?`„${dish.n}“ wird noch verwendet. Du kannst es aus den unten genannten Events entfernen und dann löschen. Die Rezepte bleiben erhalten.`
+    :`„${dish.n}“ ist mit keinem Event verknüpft. Beim Löschen bleiben die Rezepte erhalten.`;
+  $("dishDeleteEvents").replaceChildren(...linked.map(event=>{
+    const li=document.createElement("li");
+    li.textContent=`${event.n} · ${offerDate(event.date)}${event.date<today?" · Archiv":""}`;
+    return li;
+  }));
+  $("dishDeleteLinked").hidden=!linked.length;
+  $("dishDeleteDetach").checked=false;
+  $("dishDeleteConfirm").disabled=!!linked.length;
+  $("dishDeleteConfirm").textContent=linked.length?"Entfernen und löschen":"Gericht löschen";
+  $("dishDeleteStatus").textContent="";
+  $("dishDeleteDialog").showModal();
+}
+$("dishDeleteDetach").onchange=()=>{
+  $("dishDeleteConfirm").disabled=dishDeleteBusy||!$("dishDeleteDetach").checked;
+};
+$("dishDeleteCancel").onclick=()=>$("dishDeleteDialog").close();
+$("dishDeleteDialog").addEventListener("cancel",event=>{if(dishDeleteBusy)event.preventDefault();});
+$("dishDeleteDialog").addEventListener("close",()=>{if(!$("dishDeleteDialog").open)dishToDelete=null;});
+$("dishDeleteConfirm").onclick=async()=>{
+  if(dishDeleteBusy||!$("dishDeleteDialog").open)return;
+  const id=dishToDelete,dish=S.d.find(d=>d.id===id);
+  if(!dish)return;
+  const linked=linkedDishEvents(id);
+  if(linked.length&&!$("dishDeleteDetach").checked)return;
+  const previous={d:S.d,e:S.e,x:S.x,prepDone:S.prepDone};
+  if(linked.length){
+    const checked=productionSnapshot(linked),oldPrep=new Set(linked.flatMap(event=>prepForEvent(event).map(task=>task.key)));
+    const updated=linked.map(event=>{
+      const next={...event,ds:event.ds.filter(value=>value!==id)};
+      const change=compareEventPlans(event,next);
+      if(change.production.length||change.purchase.length)next.planChange=change;
+      return next;
+    });
+    const revisions=new Map(updated.map(event=>[event.id,event]));
+    S.e=S.e.map(event=>revisions.get(event.id)||event);
+    resetChangedProduction(checked,updated);
+    const newPrep=new Set(updated.flatMap(event=>prepForEvent(event).map(task=>task.key)));
+    S.prepDone=S.prepDone.filter(key=>!oldPrep.has(key)||newPrep.has(key));
+  }
+  S.d=S.d.filter(d=>d.id!==id);
+  dishDeleteBusy=true;
+  const controls=["dishDeleteConfirm","dishDeleteCancel","dishDeleteDetach"];
+  controls.forEach(id=>$(id).disabled=true);
+  try{await save();}
+  catch(error){
+    Object.assign(S,previous);
+    if(!(error instanceof StorageConflict))$("dishDeleteStatus").textContent="Gericht wurde nicht gelöscht. Bitte erneut versuchen.";
+    return;
+  }finally{
+    dishDeleteBusy=false;
+    controls.forEach(id=>$(id).disabled=false);
+    $("dishDeleteConfirm").disabled=linked.length>0&&!$("dishDeleteDetach").checked;
+  }
+  $("dishDeleteDialog").close();
+  if(editD===id)cancelDish();
+  renderAll();
+  $("dishListStatus").textContent=`„${dish.n}“ gelöscht.`;
+  focusEditor("dishListTitle");
+};
 
 function renderStations(){
   let sts=[...new Set(S.r.map(station))].sort(),old=$("stationFilter").value;

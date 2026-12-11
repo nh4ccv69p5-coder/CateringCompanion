@@ -162,3 +162,7 @@ Komponenten lassen sich auswählen, abwählen und mit Dezimalkomma bearbeiten. P
 Unter **Mehr → Gerichte → 3 Demo-Gerichte hinzufügen** gibt es Zitronen-Risotto mit Ofengemüse, Rinderbacke mit Kartoffelpüree und Jus sowie Vanille-Panna-cotta mit Beerenkompott. Die gekennzeichneten Gerichte und ihre Rezeptkomponenten sind wie eigene Daten bearbeitbar. Der Knopf ergänzt fehlende Beispiele, ohne vorhandene Daten zu überschreiben oder doppelt anzulegen.
 
 Beim Speichern bleiben erledigte Produktionsaufgaben markiert, wenn sich die zugehörige Arbeit nicht geändert hat. Eine Mengen-, Termin- oder Rezeptänderung setzt nur die davon betroffenen Produktionshäkchen zurück.
+
+### Gerichte löschen (V12.4.1)
+
+**Mehr → Gerichte → Löschen** öffnet eine Bestätigung in der App. Ohne Verknüpfungen kann das Gericht sofort nach Bestätigung gelöscht werden. Ist es noch einem Event zugeordnet, listet der Dialog auch archivierte Events auf. Du kannst abbrechen oder ausdrücklich bestätigen, dass das Gericht aus diesen Events entfernt und gelöscht werden soll. Die Events, gespeicherte Angebote und Rezeptstammdaten bleiben erhalten.
