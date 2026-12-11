@@ -129,3 +129,11 @@ Beim Speichern eines Angebotsstands werden auch die aktuellen Kalkulationseingab
 Unter **Event → Kalkulation** einen gespeicherten Angebotsstand öffnen und **Als zugesagt markieren** bestätigen. Am Event und in der Kalkulation steht der zugesagte Preis. Änderungen an Gästezahl, Datum oder Menü werden separat angezeigt. Interne Einkaufspreise und Rezeptdetails verändern weder den Vergleich noch den festgehaltenen Angebotspreis.
 
 Ein neuer Stand ersetzt die Markierung erst nach ausdrücklicher Bestätigung. Zusagen lassen sich aufheben, ohne Angebote oder den Verlauf zu löschen. Backups enthalten den Verlauf; Event-Kopien übernehmen ihn nicht. Die Markierung ist intern und ändert kein Angebots-PDF.
+
+## Soll-Ist-Kosten nach dem Event (V12.3)
+
+Unter **Event → Soll-Ist** die vollständigen Selbstkosten aus der gespeicherten Kalkulation als Soll übernehmen. Änderungen an Preisen oder am Plan ändern den Soll-Stand nicht automatisch. Ein neuer Soll-Stand ist nur nach Bestätigung möglich; gespeicherte Ist-Werte bleiben dabei erhalten.
+
+Ist-Werte separat speichern: Wert der **verbrauchten** Ware, tatsächliche Stunden und Stundensatz, Zusatzkosten und optional eine Notiz zu Mengen und Resten. Der getrennte Betrag **Einkauf bezahlt** dient nur als Übersicht über die bezahlten Gebinde und geht nicht in die Ist-Summe ein. Leere Eingaben sind offen; 0 ist ein erfasster Wert. Die Gesamtabweichung erscheint erst, wenn alle drei Kostenblöcke vorliegen.
+
+Die Nachkalkulation ist intern und steckt weder im Angebot noch im Angebots-PDF. Sie wird im Backup gespeichert und beim Duplizieren eines Events nicht in die Kopie übernommen.

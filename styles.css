@@ -164,3 +164,21 @@ button:disabled{opacity:.55;cursor:not-allowed}
 #offerDecisionPrompt{border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px}
 #offerDecisionPrompt p{margin:0}
 #offerDecisionStatus:empty{display:none}
+
+#costReviewDialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);width:min(94vw,630px);max-height:88dvh;overflow:auto;padding:15px;overflow-wrap:anywhere}
+#costReviewDialog::backdrop{background:#0009}
+#costReviewTitle{margin:.3em 0;min-width:0;font-size:clamp(16px,5.6vw,22px)}
+#reviewClose{flex:none}
+#reviewContext{font-weight:800;margin:8px 0}
+.review-plan,.review-purchase{border:1px solid var(--line);padding:9px;border-radius:8px;margin:12px 0}
+.review-plan p{margin:0 0 7px}
+#reviewTotals{margin:12px 0}
+.review-row{border-bottom:1px solid var(--line);padding:7px 0}
+.review-row h4{margin:0 0 3px}
+.review-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:0}
+.review-values dt{font-size:11px;color:var(--muted)}
+.review-values dd{margin:0;font-size:13px;font-weight:800}
+.review-over{color:var(--danger)}
+.review-under{color:#bfe6c7}
+#reviewNote{min-height:60px;margin-bottom:8px;resize:vertical}
+#reviewStatus:empty{display:none}

@@ -1,8 +1,9 @@
 (function(root,factory){
-  const api=factory(typeof module!=="undefined"&&module.exports?require("./offer-snapshot.js"):root.CCOfferSnapshot);
+  const api=factory(typeof module!=="undefined"&&module.exports?require("./offer-snapshot.js"):root.CCOfferSnapshot,
+    typeof module!=="undefined"&&module.exports?require("./cost-review.js"):root.CCCostReview);
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
   else root.CCBackupCheck=api;
-})(typeof globalThis!=="undefined"?globalThis:this,function(offers){
+})(typeof globalThis!=="undefined"?globalThis:this,function(offers,review){
   const record=value=>!!value&&typeof value==="object"&&!Array.isArray(value);
   const text=value=>typeof value==="string"&&!!value.trim();
   const number=value=>(typeof value==="number"||(typeof value==="string"&&!!value.trim()))&&Number.isFinite(Number(value));
@@ -36,6 +37,7 @@
         new Set(e.offers.map(offer=>offer.version)).size!==e.offers.length))return "Mindestens ein Angebotsstand im Backup ist ungültig oder doppelt.";
       if(e.offerDecisions!=null&&(!Array.isArray(e.offerDecisions)||
         offers.decisions(e.offerDecisions,e.offers).length!==e.offerDecisions.length))return "Der Zusage-Verlauf im Backup ist ungültig.";
+      if(e.costReview!=null&&!review.validate(e.costReview))return "Ein Soll-Ist-Kostenstand im Backup ist ungültig.";
     }
     for(const key of ["x","shop","prepDone","stock","prices"]){
       if(state[key]!=null&&!Array.isArray(state[key]))return "Zusatzdaten im Backup sind ungültig.";

@@ -872,6 +872,114 @@ $("offerPrint").onclick=()=>{
   window.print();
 };
 
+let reviewEventId=null,reviewBusy=false,reviewBaselineAvailable=false;
+const reviewFields={goods:"reviewGoods",hours:"reviewHours",rate:"reviewRate",extras:"reviewExtras",purchase:"reviewPurchase"};
+function readActualReview(){
+  const actual={note:$("reviewNote").value.slice(0,1200)};
+  let valid=true;
+  for(const [key,id] of Object.entries(reviewFields)){
+    const raw=$(id).value.trim();
+    const value=!raw?null:key==="hours"?decimal(raw,2):decimalCents(raw);
+    if(raw&&(!Number.isFinite(value)||(key==="hours"&&!CCCostReview.hours(value))))valid=false;
+    actual[key]=value;
+  }
+  return {actual:CCCostReview.cleanActual(actual),valid};
+}
+function reviewBaselineCandidate(event){
+  const input=CCEventQuote.normalizeInputs(event.quote);
+  return CCCostReview.createBaseline(calculateQuote(event,input),input,{on:todayISO(),pax:Number(event.p)});
+}
+function refreshReview(){
+  const event=S.e.find(e=>e.id===reviewEventId);
+  if(!event)return;
+  const baseline=CCCostReview.cleanBaseline(event.costReview?.baseline);
+  const {actual,valid}=readActualReview();
+  const result=CCCostReview.compare(baseline,actual);
+  const canSet=reviewBaselineAvailable;
+  $("reviewBaseline").textContent=baseline
+    ?`Soll-Stand vom ${offerDate(baseline.on)} · ${fmt(baseline.pax)} Gäste · ${fmt(baseline.hours)} geplante Std.`+
+      (baseline.pax!==Number(event.p)?" Die aktuelle Gästezahl weicht vom Soll-Stand ab.":"")+
+      (!canSet?" Für einen neuen Soll-Stand zuerst die Kalkulation vervollständigen.":"")
+    :canSet?"Noch kein Soll-Stand. Übernimm die Zahlen aus der gespeicherten Kalkulation, damit der Vergleich fest bleibt."
+      :"Noch kein Soll-Stand. Erst die Event-Kalkulation vervollständigen und speichern; Ist-Werte kannst du schon eintragen.";
+  $("reviewSetBaseline").textContent=baseline?"Soll neu übernehmen":"Soll übernehmen";
+  $("reviewSetBaseline").disabled=reviewBusy||!canSet;
+  const display=cents=>cents===null?"Offen":esc(moneyText(cents));
+  const delta=cents=>cents===null?"Offen":cents===0?display(0):`${cents>0?"+":"−"}${display(Math.abs(cents))}`;
+  $("reviewTotals").innerHTML=result.rows.map(row=>`<section class="review-row" data-review-row="${row.id}">
+    <h4>${row.label}</h4>
+    <dl class="review-values"><div><dt>Soll</dt><dd>${display(row.plan)}</dd></div>
+      <div><dt>Ist</dt><dd>${valid?display(row.actual):"Offen"}</dd></div>
+      <div><dt>Ist − Soll</dt><dd class="${row.diff>0?"review-over":row.diff<0?"review-under":""}">${valid?delta(row.diff):"Offen"}</dd></div></dl>
+    </section>`).join("")+(valid&&result.purchase!==null?`<p class="hint">Einkauf separat bezahlt: ${display(result.purchase)} (nicht im Ist-Gesamt)</p>`:"");
+  $("reviewValidation").hidden=valid&&!result.overflow;
+  $("reviewValidation").textContent=!valid?"Nur Beträge oder Stunden ab 0 mit höchstens zwei Nachkommastellen eintragen."
+    :result.overflow?"Kostenbetrag ist zu groß. Bitte prüfe die Eingaben.":"";
+  $("reviewSave").disabled=reviewBusy||!valid||result.overflow;
+}
+function openCostReview(id){
+  const event=S.e.find(e=>e.id===id);
+  if(!event)return;
+  reviewEventId=id;
+  reviewBaselineAvailable=!!reviewBaselineCandidate(event);
+  const existing=event.costReview?.actual,actual=CCCostReview.cleanActual(existing);
+  if(!existing)actual.rate=CCCostReview.cleanBaseline(event.costReview?.baseline)?.rate??null;
+  for(const [key,input] of Object.entries(reviewFields)){
+    const value=actual[key];
+    $(input).value=value===null?"":key==="hours"?String(value).replace(".",","):centsInputText(value);
+  }
+  $("reviewNote").value=actual.note;
+  $("reviewStatus").textContent="";
+  $("reviewContext").textContent=`${event.n} · ${event.p} Pax`;
+  refreshReview();
+  $("costReviewDialog").showModal();
+}
+async function persistReview(event,next,onSuccess){
+  if(reviewBusy)return;
+  reviewBusy=true;
+  const previous=event.costReview;
+  event.costReview=next;
+  for(const id of [...Object.values(reviewFields),"reviewNote","reviewClose"])$(id).disabled=true;
+  $("reviewSave").disabled=true;
+  $("reviewSetBaseline").disabled=true;
+  try{
+    await save();
+    onSuccess();
+  }catch(error){
+    event.costReview=previous;
+    if(!(error instanceof StorageConflict))$("reviewStatus").textContent="Nicht gespeichert. Die Eingaben bleiben zum erneuten Versuch geöffnet.";
+  }finally{
+    reviewBusy=false;
+    for(const id of [...Object.values(reviewFields),"reviewNote","reviewClose"])$(id).disabled=false;
+    refreshReview();
+  }
+}
+$("reviewSetBaseline").onclick=async()=>{
+  const event=S.e.find(e=>e.id===reviewEventId);
+  if(!event||reviewBusy)return;
+  const baseline=reviewBaselineCandidate(event);
+  if(!baseline)return;
+  if(event.costReview?.baseline&&!confirm("Den bisherigen Soll-Stand durch die aktuelle Kalkulation ersetzen? Gespeicherte Ist-Werte bleiben unverändert."))return;
+  const previousActual=event.costReview?.actual??null;
+  await persistReview(event,{baseline,actual:previousActual},()=>{
+    if(!previousActual&&!$("reviewRate").value&&baseline.rate!==null)$("reviewRate").value=centsInputText(baseline.rate);
+    $("reviewStatus").textContent="Soll-Stand gespeichert. Neue Ist-Eingaben separat speichern.";
+  });
+};
+$("reviewSave").onclick=async()=>{
+  const event=S.e.find(e=>e.id===reviewEventId),{actual,valid}=readActualReview();
+  if(!event||reviewBusy||!valid||CCCostReview.compare(event.costReview?.baseline,actual).overflow)return;
+  await persistReview(event,{baseline:event.costReview?.baseline??null,actual},()=>{
+    $("reviewStatus").textContent="Ist-Werte gespeichert.";
+  });
+};
+for(const id of [...Object.values(reviewFields),"reviewNote"])$(id).oninput=()=>{
+  $("reviewStatus").textContent="Ungespeicherte Ist-Eingaben.";
+  refreshReview();
+};
+$("reviewClose").onclick=()=>$("costReviewDialog").close();
+$("costReviewDialog").addEventListener("cancel",e=>{if(reviewBusy)e.preventDefault()});
+
 let briefEventId=null;
 function refreshEventBrief(){
   const event=S.e.find(e=>e.id===briefEventId);
@@ -923,11 +1031,11 @@ function renderEvents(){
 function renderEventCards(){
   const view=$("eventView").value,t=todayISO(),query=$("eventSearch").value.trim();
   const eventList=S.e.filter(e=>(view==="all"||(view==="upcoming"?e.date>=t:e.date<t))&&CCEventBrief.matches(e,query));
-  $("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eprint data-id="${esc(e.id)}">Prep-Zettel</button><button class=ebrief data-id="${esc(e.id)}">Briefing</button><button class=equote data-id="${esc(e.id)}">Kalkulation</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div>
+  $("eventCards").innerHTML=eventList.length?eventList.slice().sort((a,b)=>view==="archived"?b.date.localeCompare(a.date):a.date.localeCompare(b.date)).map(e=>`<div class=mini><div class=row><div><b>${esc(e.n)}</b><div class=help>${dayLabel(e.date)} · ${e.date}${e.meta?.service?` · Service ${esc(e.meta.service)}`:""}${e.meta?.location?` · ${esc(e.meta.location)}`:""}</div></div><b>${e.p} Pax</b></div><div class=toolbar><button class="elist" data-page="production" data-id="${esc(e.id)}">Produktion</button><button class="elist" data-page="production" data-prep="1" data-id="${esc(e.id)}">Prep-Plan</button><button class="elist" data-page="shopping" data-id="${esc(e.id)}">Einkauf</button><button class=eprint data-id="${esc(e.id)}">Prep-Zettel</button><button class=ebrief data-id="${esc(e.id)}">Briefing</button><button class=equote data-id="${esc(e.id)}">Kalkulation</button><button class=ereview data-id="${esc(e.id)}">Soll-Ist</button><button class=eedit data-id="${e.id}">Bearbeiten</button><button class=edup data-id="${e.id}">Duplizieren</button><button class="edel danger" data-id="${e.id}">Löschen</button></div>
 ${agreementMarkup(e)}
 ${eventWarnings(e).length?`<p class="warn event-check-tag">Event-Check: ${eventWarnings(e).length} offene Hinweise</p>`:""}
 ${e.planChange?`<details class="event-changes"><summary>Letzte Mengenänderung</summary>${renderPlanDiff(e.planChange,"Vorher → nachher")}</details>`:""}
-</div>`).join("") :`<div class=card>${query?"Keine passenden Events. Prüfe Suche und Eventanzeige.":"Keine Events in dieser Ansicht."}</div>`;$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eprint").forEach(b=>b.onclick=()=>openEventPrint(b.dataset.id));$$(".ebrief").forEach(b=>b.onclick=()=>openEventBrief(b.dataset.id));$$(".equote").forEach(b=>b.onclick=()=>openEventQuote(b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
+</div>`).join("") :`<div class=card>${query?"Keine passenden Events. Prüfe Suche und Eventanzeige.":"Keine Events in dieser Ansicht."}</div>`;$$(".elist").forEach(b=>b.onclick=()=>openEventList(b.dataset.page,b.dataset.id,!!b.dataset.prep));$$(".eprint").forEach(b=>b.onclick=()=>openEventPrint(b.dataset.id));$$(".ebrief").forEach(b=>b.onclick=()=>openEventBrief(b.dataset.id));$$(".equote").forEach(b=>b.onclick=()=>openEventQuote(b.dataset.id));$$(".ereview").forEach(b=>b.onclick=()=>openCostReview(b.dataset.id));$$(".eedit").forEach(b=>b.onclick=()=>startEventEdit(b.dataset.id));$$(".edup").forEach(b=>b.onclick=()=>dupEvent(b.dataset.id));$$(".edel").forEach(b=>b.onclick=()=>delEvent(b.dataset.id))}
 let legacyEventService="";
 function fillEventService(value){
   const raw=typeof value==="string"?value:"";
@@ -966,8 +1074,8 @@ $("saveEvent").onclick=async()=>{
   await save();
   renderAll();
 };
-async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie",planChange:undefined};delete c.offers;delete c.offerDecisions;S.e.push(c);await save();renderAll();startEventEdit(c.id)}
-async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?${e.offers?.length?" Seine Angebotsstände werden ebenfalls gelöscht.":""}`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|")&&!k.startsWith("stock:"+eventScope(id)+"|"));await save();renderAll()}
+async function dupEvent(id){let e=S.e.find(x=>x.id===id);if(!e)return;let c={...e,id:uid(),n:e.n+" – Kopie",planChange:undefined};delete c.offers;delete c.offerDecisions;delete c.costReview;S.e.push(c);await save();renderAll();startEventEdit(c.id)}
+async function delEvent(id){let e=S.e.find(x=>x.id===id);if(!e||!confirm(`Event „${e.n}“ löschen?${e.offers?.length?" Seine Angebotsstände werden ebenfalls gelöscht.":""}${e.costReview?" Seine Soll-Ist-Kosten werden ebenfalls gelöscht.":""}`))return;S.e=S.e.filter(x=>x.id!==id);S.x=S.x.filter(x=>!x.startsWith(id+"_"));S.shop=S.shop.filter(k=>!k.startsWith(eventScope(id)+"|")&&!k.startsWith("stock:"+eventScope(id)+"|"));await save();renderAll()}
 
 function renderProduction(){
   const {events}=renderEventFilter("prod");
