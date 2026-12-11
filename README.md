@@ -137,3 +137,18 @@ Unter **Event → Soll-Ist** die vollständigen Selbstkosten aus der gespeichert
 Ist-Werte separat speichern: Wert der **verbrauchten** Ware, tatsächliche Stunden und Stundensatz, Zusatzkosten und optional eine Notiz zu Mengen und Resten. Der getrennte Betrag **Einkauf bezahlt** dient nur als Übersicht über die bezahlten Gebinde und geht nicht in die Ist-Summe ein. Leere Eingaben sind offen; 0 ist ein erfasster Wert. Die Gesamtabweichung erscheint erst, wenn alle drei Kostenblöcke vorliegen.
 
 Die Nachkalkulation ist intern und steckt weder im Angebot noch im Angebots-PDF. Sie wird im Backup gespeichert und beim Duplizieren eines Events nicht in die Kopie übernommen.
+
+## Automatische Tests
+
+GitHub Actions führt auf Pull Requests und nach Updates von `main` zwei Prüfungen aus: Rechenlogik und mobile Browser-Tests. Der Browserlauf startet eine isolierte lokale Kopie der App und nutzt ausschließlich Testdaten. Die fünf Testevents (Frühstück, Firmenlunch, Hochzeit, Crew-Essen, Gala) erscheinen einzeln im Protokoll; weitere Szenarien prüfen Checklisten, Backups, Angebote, Zusagen und Soll-Ist.
+
+Lokal mit Node.js 24:
+
+```sh
+node --test tests/*.test.js
+npm ci --prefix tests/ci --ignore-scripts
+node tests/ci/node_modules/playwright/cli.js install --only-shell chromium
+node tests/ci/run.cjs
+```
+
+Der Workflow verändert keine Anwendungsdaten und veröffentlicht nichts; ein GitHub-Check meldet Fehler, ist aber keine erzwungene Merge-Sperre.

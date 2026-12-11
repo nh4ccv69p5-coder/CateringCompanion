@@ -58,10 +58,12 @@ function dateOf(days){
     await nav('events');await $('#eventView').selectOption('all');
     await $('.dishPick[value=break]').waitFor();
     const breakfast='Hotel-Frühstück', lunch='Firmenlunch', wedding='Hochzeit', archived='Crew-Essen', gala='Gala-Dinner';
+    console.log('Testevents werden angelegt: Frühstück, Firmenlunch, Hochzeit, Crew-Essen und Gala.');
     await manual(breakfast,1,25,['break']);
     await manual(lunch,1,60,['riso']);
     await manual(wedding,3,80,['main','sweet']);
     await manual(archived,-2,15,['veg']);
+    console.log('Importiere: Gala-Dinner (110 Gäste, Function Sheet).');
     // Fifth event through a plain-text Function Sheet.
     await nav('more');await $('[data-s=function]').click();
     await $('#functionFile').setInputFiles({name:'gala.txt',mimeType:'text/plain',buffer:Buffer.from(['Event: '+gala,'Datum: '+dateOf(18),'Pax: 110','Service: 19:00','Ort: Saal Nord','Menü: Rinderbacke mit Kartoffelstock; Crème brûlée','Allergien: 2x glutenfrei'].join('\n'))});
@@ -91,6 +93,7 @@ function dateOf(days){
     assert.match(await card(gala).innerText(),/19:00.*Saal Nord/);
     assert.equal(await $('#eventCards .mini').count(),5);
 
+    console.log('Prüfe: Frühstück (25 Gäste).');
     await show(breakfast,'Produktion');
     assert.match(await prod.innerText(),/Rührei · Produktion 50 stk/);
     assert.match(await prod.innerText(),/Obstsalat · Produktion 3 kg/);
@@ -102,6 +105,7 @@ function dateOf(days){
     assert.equal(await qty('Eier'),'50 stk');assert.equal(await qty('Birne'),'1,5 kg');
     await check('Eier').check();
     console.log('Frühstück 25: 50 Eier, 3 kg Obstsalat, Prep-Daten korrekt.');
+    console.log('Prüfe: Firmenlunch (60 Gäste).');
     await show(lunch,'Produktion');
     assert.match(await prod.innerText(),/Pilzrisotto · Produktion 12 kg/);
     assert.doesNotMatch(await prod.innerText(),/Rührei|Hochzeit/);
@@ -110,23 +114,27 @@ function dateOf(days){
     await show(lunch,'Einkauf');
     assert.equal(await qty('Risottoreis'),'3,6 kg');assert.equal(await qty('Gemüsefond'),'12 l');assert.equal(await qty('Rahm'),'3,6 l');
     console.log('Firmenlunch 60: 12 kg Risotto; Fond aus ml und l korrekt summiert.');
+    console.log('Prüfe: Hochzeit (80 Gäste).');
     await show(wedding,'Produktion');
     assert.match(await prod.innerText(),/Kartoffelstock · Produktion 16 kg/);
     assert.match(await prod.innerText(),/Crème brûlée · Produktion 80 stk/);
     await show(wedding,'Einkauf');assert.equal(await qty('Sahne'),'8 l');
     await check('Sahne').check();
     console.log('Hochzeit 80: 16 kg Kartoffelstock; 8 l Sahne fürs Dessert.');
+    console.log('Prüfe: Crew-Essen (15 Gäste, Archiv).');
     await nav('events');await $('#eventView').selectOption('archived');
     assert.equal(await $('#eventCards .mini').count(),1);
     await card(archived).getByRole('button',{name:'Einkauf',exact:true}).click();
     assert.equal(await qty('Kartoffeln'),'3 kg');
     console.log('Crew-Essen 15 (Archiv): einzeln abrufbar, 3 kg Kartoffeln.');
     await nav('events');await $('#eventView').selectOption('upcoming');
+    console.log('Prüfe: Gala-Dinner (110 Gäste, Function Sheet).');
     await show(gala,'Produktion');
     assert.match(await prod.innerText(),/Crème brûlée · Produktion 120 stk/);
     await show(gala,'Einkauf');assert.equal(await qty('Sahne'),'12 l');assert.equal(await check('Sahne').isChecked(),false);
     console.log('Gala 110 (+18 Tage, Textimport): 120 Desserts, separates Einkaufs-Häkchen.');
 
+    console.log('Prüfe: Mengenänderung und Chargen für Hochzeit und Gala.');
     // Distinct dates and partial batches: revise wedding count so both require
     // rounding. Aggregate must cover both separately scheduled full batches.
     await nav('events');await card(wedding).getByRole('button',{name:'Bearbeiten'}).click();
